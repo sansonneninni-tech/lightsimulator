@@ -2,7 +2,7 @@
 import os,shutil
 from PIL import Image,ImageFilter
 from corte import *
-D='/home/user/lightsimulator/public/human/mh/'
+D=W+'mh/'  # collegamento a public/human/mh, lo crea prepara.sh
 for sex in('donna','uomo'):
     f=f'{D}{sex}-maschera.webp'; o=f'{W}out/{sex}-maschera-prima.webp'
     if not os.path.exists(o): shutil.copy(f,o)
@@ -23,4 +23,4 @@ for sex in('donna','uomo'):
         d_=[(450,457),(480,459),(508,470),(542,502),(565,515),(612,488),(650,455),(672,412),(682,365),(714,365),(721,420),(727,500),(728,555),(700,588),(650,618),(590,638),(520,648),(450,652)]; m=Image.new('L',(1800,1800)); dr=ImageDraw.Draw(m); dr.polygon([(2*x,2*y) for x,y in d_]+[(1800-2*x,2*y) for x,y in d_[::-1]],fill=255); dr.ellipse((2*368,2*486,2*532,2*560),fill=0)
         B=np.asarray(m.filter(ImageFilter.GaussianBlur(11)).resize((Wd,H),Image.BICUBIC)).astype(float); B=B*(1+(rng.random((H,Wd))-.5)*.7); Z[...,2]=np.clip(B,0,255)
         Image.fromarray(np.asarray(m.filter(ImageFilter.GaussianBlur(5)).resize((1024,1024)))).save(W+'out/barba-zona.png')
-    Image.fromarray(Z).save(f,quality=88,method=4); Image.fromarray(np.c_[np.array(Image.open(o).convert('RGB'))[...,0],R.astype(np.uint8)]).resize((1200,600)).save(f'/tmp/s/m-{sex}.png'); print(sex,Z.shape)
+    Image.fromarray(Z).save(f,quality=88,method=4); Image.fromarray(np.c_[np.array(Image.open(o).convert('RGB'))[...,0],R.astype(np.uint8)]).resize((1200,600)).save(f'{W}out/m-{sex}.png'); print(sex,Z.shape)

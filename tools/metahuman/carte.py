@@ -18,7 +18,7 @@ def testa(sex):
 def salva(sex,nome,P,N,U,I,C,atlante):
     lo,hi=P.min(0),P.max(0); H=json.dumps(dict(n=len(P),t=len(I),lo=lo.tolist(),hi=hi.tolist(),tex=atlante)).encode(); H+=b' '*((-len(H)-4)%4)
     raw=np.uint32(len(H)).tobytes()+H+np.asarray(I,np.uint32).tobytes()+np.round((P-lo)/(hi-lo)*65535).astype(np.uint16).T.tobytes()+np.round(np.clip(U,0,1)*65535).astype(np.uint16).T.tobytes()+np.round(unit(N)*127).astype(np.int8).T.tobytes()+np.clip(C*160,0,255).astype(np.uint8).tobytes()
-    z=gzip.compress(raw,7); open(f'{W}out/{sex}-{nome}.carte','wb').write(z); print(sex,nome,'vertici',len(P),'triangoli',len(I),'KB',len(z)//1024)
+    z=gzip.compress(raw,7,mtime=0); open(f'{W}out/{sex}-{nome}.carte','wb').write(z); print(sex,nome,'vertici',len(P),'triangoli',len(I),'KB',len(z)//1024)
 def pro(sex,src,maglia,nome,atlante):
     r=lambda e,k,t=np.float32:np.fromfile(f'{W}carte/{src}-{maglia}.{e}',t).reshape(-1,k); P=r('p',3).astype(float); N=r('n',3).astype(float); U=r('u',2).astype(float); I=r('i',3,np.uint32).astype(int); P=campo(src,sex)(P)
     T,TN=testa(sex); d,j=cKDTree(T).query(P); h=((P-T[j])*TN[j]).sum(1); P+=TN[j]*np.maximum(.0012-h,0)[:,None]*(d<.03)[:,None]

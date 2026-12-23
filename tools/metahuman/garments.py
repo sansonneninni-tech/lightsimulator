@@ -7,12 +7,14 @@ from scipy.sparse import coo_matrix
 from PIL import Image
 A='/tmp/work/ab/'; W='/tmp/work/'; OUT=W+'out/'
 unit=lambda v:v/np.maximum(np.linalg.norm(v,axis=-1,keepdims=True),1e-9)
-RIG={}
-for b in ('ada','bo','bruce'):
-  m=json.load(open(A+b+'.json')); RIG[b]=dict(B={k:np.array(v).reshape(4,4).T for k,v in m['bones'].items()},parts=m['parts'])
 import os,pickle
-RIG['ada0'],RIG['bruce0']=RIG['ada'],RIG['bruce']; NEW=pickle.load(open(W+'ossa.pkl','rb')) if os.path.exists(W+'ossa.pkl') else {}
-for b in NEW: RIG[b]=dict(B=NEW[b]['B'],parts=RIG[b]['parts'])   # corpo dalla scansione, con le ossa spostate dentro (ossa.py)
+GREZZI=os.path.exists(A+'ada.json')  # maglie MetaHuman originali: non stanno nel repository, servono solo a rifare corpo, scarpe e capi aderenti
+RIG={}
+for b in ('ada','bo','bruce') if GREZZI else ():
+  m=json.load(open(A+b+'.json')); RIG[b]=dict(B={k:np.array(v).reshape(4,4).T for k,v in m['bones'].items()},parts=m['parts'])
+if GREZZI: RIG['ada0'],RIG['bruce0']=RIG['ada'],RIG['bruce']
+NEW=pickle.load(open(W+'ossa.pkl','rb')) if os.path.exists(W+'ossa.pkl') else {}
+for b in NEW: RIG[b]=dict(B=NEW[b]['B'],parts=RIG[b]['parts'] if GREZZI else [])   # corpo dalla scansione, con le ossa spostate dentro (ossa.py)
 jp=lambda b,n:RIG[b]['B'][n][:3,3]
 SEG=['torso']+[s+x for x in ('_l','_r') for s in ('arm','fore','hand','thigh','calf','foot')]
 END={'arm':('upperarm','lowerarm'),'fore':('lowerarm','hand'),'thigh':('thigh','calf'),'calf':('calf','foot'),'foot':('foot','ball')}
@@ -77,36 +79,37 @@ def loadmk(sex):
   S=np.zeros((len(P),len(SEG))); si=np.array([SEG.index(segof(n)) for n in un])
   for k in range(4): np.add.at(S,(np.arange(len(P)),si[g['J'][:,k]]),g['W'][:,k])
   g['S']=S/S.sum(1,keepdims=True); g['names']=un; return g
-MK={x:loadmk(x) for x in('donna','uomo')}; SX={'ada0':'donna','bo':'uomo','bruce0':'uomo'}
-BO=load('bo',2); CL={'ada0':[load('ada',0),load('ada',1)],'bruce0':[load('bruce',0),load('bruce',1)],'bo':[load('bo',0),load('bo',1)]}; SK={'ada0':[load('ada',2)],'bo':[BO],'bruce0':[load('bruce',3)]}
-RT={'mk-donna':{},'mk-uomo':{},'ada0':{},'bo':{},'bruce0':{},'ada':{},'bruce':{}}
-def scan(b):
-  q=NEW[b]; g=dict(P=q['P'],U=q['P'][:,:2]*0,I=q['I'],J=q['J'],W=q['W'],names=q['names'],rig=b); S=np.zeros((len(g['P']),len(SEG))); si=np.array([SEG.index(segof(n)) for n in g['names']])
-  for k in range(4): np.add.at(S,(np.arange(len(S)),si[g['J'][:,k]]),g['W'][:,k])
-  g['S']=S; return g
-SC={b:scan(b) for b in NEW}
-for s in SEG:
-  if s.startswith(('hand','foot')): continue
-  for x in MK: RT['mk-'+x][s]=blur(table('mk-'+x,[MK[x]],s)[0],1)
-  for b in SC: RT[b][s]=blur(table(b,[SC[b]],s)[0],1)
-  for b in ('ada0','bo','bruce0'):
-    m='mk-'+SX[b]; R=RT[m][s]; k=(FR[b][s][4]/FR[m][s][4]+FR[b]['torso'][4]/FR[m]['torso'][4])/2; X=R*k
-    c=table(b,SK[b],s)  # dove la pelle vera del MetaHuman esiste, il raggio è il suo
-    if c is not None:
-      V,far=c; q=blur(np.where(far,0,1.).astype(float),2); X=X*(1-q)+np.where(far,X,V)*q
-    c=table(b,CL[b],s,'min')
-    if c is not None:
-      C,far=c; C=blur(C,1)-.005; X=np.minimum(X,np.where(far,9,C))
-    X=blur(X,2)
-    if s.startswith('arm') and b=='bruce0':  # niente strozzature a metà braccio: dove i dati veri mancano il profilo resta teso tra spalla e gomito
-      n=len(X); u=np.arange(n)
-      for q in range(X.shape[1]):
-        H=[]
-        for i in u:
-          while len(H)>1 and (X[H[-1],q]-X[H[-2],q])*(i-H[-2])<=(X[i,q]-X[H[-2],q])*(H[-1]-H[-2]): H.pop()
-          H.append(i)
-        X[:,q]=X[:,q]*.1+.9*np.interp(u,H,X[H,q])*(1-.13*np.exp(-((TT-.55)/.3)**2))
-    RT[b][s]=X
+if GREZZI:
+  MK={x:loadmk(x) for x in('donna','uomo')}; SX={'ada0':'donna','bo':'uomo','bruce0':'uomo'}
+  BO=load('bo',2); CL={'ada0':[load('ada',0),load('ada',1)],'bruce0':[load('bruce',0),load('bruce',1)],'bo':[load('bo',0),load('bo',1)]}; SK={'ada0':[load('ada',2)],'bo':[BO],'bruce0':[load('bruce',3)]}
+  RT={'mk-donna':{},'mk-uomo':{},'ada0':{},'bo':{},'bruce0':{},'ada':{},'bruce':{}}
+  def scan(b):
+    q=NEW[b]; g=dict(P=q['P'],U=q['P'][:,:2]*0,I=q['I'],J=q['J'],W=q['W'],names=q['names'],rig=b); S=np.zeros((len(g['P']),len(SEG))); si=np.array([SEG.index(segof(n)) for n in g['names']])
+    for k in range(4): np.add.at(S,(np.arange(len(S)),si[g['J'][:,k]]),g['W'][:,k])
+    g['S']=S; return g
+  SC={b:scan(b) for b in NEW}
+  for s in SEG:
+    if s.startswith(('hand','foot')): continue
+    for x in MK: RT['mk-'+x][s]=blur(table('mk-'+x,[MK[x]],s)[0],1)
+    for b in SC: RT[b][s]=blur(table(b,[SC[b]],s)[0],1)
+    for b in ('ada0','bo','bruce0'):
+      m='mk-'+SX[b]; R=RT[m][s]; k=(FR[b][s][4]/FR[m][s][4]+FR[b]['torso'][4]/FR[m]['torso'][4])/2; X=R*k
+      c=table(b,SK[b],s)  # dove la pelle vera del MetaHuman esiste, il raggio è il suo
+      if c is not None:
+        V,far=c; q=blur(np.where(far,0,1.).astype(float),2); X=X*(1-q)+np.where(far,X,V)*q
+      c=table(b,CL[b],s,'min')
+      if c is not None:
+        C,far=c; C=blur(C,1)-.005; X=np.minimum(X,np.where(far,9,C))
+      X=blur(X,2)
+      if s.startswith('arm') and b=='bruce0':  # niente strozzature a metà braccio: dove i dati veri mancano il profilo resta teso tra spalla e gomito
+        n=len(X); u=np.arange(n)
+        for q in range(X.shape[1]):
+          H=[]
+          for i in u:
+            while len(H)>1 and (X[H[-1],q]-X[H[-2],q])*(i-H[-2])<=(X[i,q]-X[H[-2],q])*(H[-1]-H[-2]): H.pop()
+            H.append(i)
+          X[:,q]=X[:,q]*.1+.9*np.interp(u,H,X[H,q])*(1-.13*np.exp(-((TT-.55)/.3)**2))
+      RT[b][s]=X
 def fit(g,to,body=False,tight=1.):
   b=g['rig']; Q=np.zeros_like(g['P'])
   if b==to and not body: return g['P'].copy()
@@ -146,7 +149,7 @@ def write(name,sex,g,P,extra={}):
   H=json.dumps(dict(n=n,t=len(I),lo=lo.tolist(),hi=hi.tolist(),ulo=ul.tolist(),uhi=uh.tolist(),joints=[g['names'][j] for j in used],metri=round(float(mu),3),**extra)).encode(); H+=b' '*((-len(H)-4)%4)
   pad=lambda b:b+b'\0'*((-len(b))%4); di=np.diff(I.ravel(),prepend=0).astype('<i4')
   raw=np.uint32(len(H)).tobytes()+H+pad(np.round((P-lo)/(hi-lo)*65535).astype('<u2').T.tobytes())+pad(np.round((g['U']-ul)/(uh-ul)*65535).astype('<u2').T.tobytes())+di.tobytes()+pad(np.round(N*127).astype(np.int8).T.tobytes())+pad(J.T.tobytes())+pad(w.astype(np.uint8).T.tobytes())
-  z=gzip.compress(raw+g.get('mask',b''),9); open(OUT+f'{sex}-{name}.capo','wb').write(z); return len(z)
+  z=gzip.compress(raw+g.get('mask',b''),9,mtime=0); open(OUT+f'{sex}-{name}.capo','wb').write(z); return len(z)
 def reweight(g1,P,wd,g,BP):
   # la stoffa si muove con la pelle che copre: manica e busto prendono gli stessi pesi e non si staccano alle spalle
   nj=len(g['names']); D=np.zeros((len(BP),nj)); np.add.at(D,(np.arange(len(BP))[:,None],g['J']),g['W']); sd=np.sign(BP[:,0]); n=wd.max()+1; X=np.zeros((n,3)); X[wd]=P

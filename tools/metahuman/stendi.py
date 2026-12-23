@@ -12,6 +12,8 @@ STILI=dict(
 )
 PIENE=[(0.,.08),(.09,.17),(.17,.25),(.26,.34),(.59,.67)]; RADE=[(.34,.41),(.51,.59),(.42,.50),(.68,.76),(.93,1.)]
 def radici(sex):  # punti del cuoio capelluto dove le acconciature professionali hanno capelli
+    import os
+    if os.path.exists(W+f'radici-{sex}.bin'): return rd(f'radici-{sex}.bin')  # già calcolati: i capelli originali non stanno nel repository
     P=np.fromfile(W+'carte/bo-hair_s_sidesweptfringe.p',np.float32).reshape(-1,3).astype(float); I=np.fromfile(W+'carte/bo-hair_s_sidesweptfringe.i',np.uint32).reshape(-1,3).astype(int); U=np.fromfile(W+'carte/bo-hair_s_sidesweptfringe.u',np.float32).reshape(-1,2); c=isole(I,len(P)); n=c.max()+1
     v=np.full(n,9.); np.minimum.at(v,c,U[:,1]); r=np.zeros((n,3)); m=U[:,1]<v[c]+.004; np.add.at(r,c[m],P[m]); r/=np.maximum(np.bincount(c[m],minlength=n),1)[:,None]; return campo('bo',sex)(r)
 def fai(sex,nome):
