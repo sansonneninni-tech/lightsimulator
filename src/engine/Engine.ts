@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { WebGLPathTracer, PhysicalCamera, PhysicalSpotLight } from 'three-gpu-pathtracer';
 import { computeBoundsTree, disposeBoundsTree, acceleratedRaycast } from 'three-mesh-bvh';
 import { RectAreaLightUniformsLib } from 'three/examples/jsm/lights/RectAreaLightUniformsLib.js';
+import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js';
 import type { Reconstruction } from './reconstruct';
 import {
   LightState, fixtureById, effectiveLumens, diffusionById, lightColor, spotAngles, spotCandela, illuminanceAt,
@@ -33,6 +34,7 @@ precision highp float;
 uniform sampler2D tDiffuse; uniform float exposure; uniform int falseColor; uniform int look; uniform vec4 frame; uniform float maskAlpha;
 uniform sampler2D tPhoto; uniform sampler2D tBase; uniform sampler2D tCur; uniform sampler2D tMask;
 uniform sampler2D tAdd; uniform float addW;
+uniform sampler2D tAO; uniform float aoW;
 uniform float relightW; uniform float photoK; uniform vec2 texel; uniform mat4 invProj; uniform mat3 camRot; uniform mat3 photoRotInv; uniform mat4 photoProj;
 varying vec2 vUv;
 vec3 neutral(vec3 color){
@@ -81,6 +83,8 @@ vec3 applyLook(vec3 s, int lk){
 }
 void main(){
   vec3 scene = texture2D(tDiffuse, vUv).rgb;
+  // ombre di contatto in anteprima (lo scatto in path tracing le ha già vere)
+  if (aoW > 0.0) scene *= mix(1.0, texture2D(tAO, vUv).r, aoW);
   if (relightW > 0.0) {
     // dal punto di vista della foto: la foto stessa, più (o meno) ciò che cambia nelle luci
     vec4 v = invProj * vec4(vUv * 2.0 - 1.0, 1.0, 1.0);
@@ -261,6 +265,10 @@ export class Engine {
   selId: string | null = null;
   picks: THREE.Mesh[] = [];
   tmpRT: THREE.WebGLRenderTarget | null = null;
+  // ombre di contatto dell'anteprima (GTAO a metà risoluzione)
+  gtao: GTAOPass | null = null;
+  aoOff = new URLSearchParams(location.search).has('noao');
+  aoStrength = 0.8;
 
   constructor(container: HTMLElement) {
     this.container = container;
@@ -279,7 +287,7 @@ export class Engine {
     this.quadMat = new THREE.ShaderMaterial({
       vertexShader: QUAD_VERT, fragmentShader: QUAD_FRAG, depthTest: false, depthWrite: false,
       uniforms: { tDiffuse: { value: this.rt.texture }, exposure: { value: 1 }, falseColor: { value: 0 }, look: { value: 0 }, frame: { value: new THREE.Vector4(0, 0, 1, 1) }, maskAlpha: { value: 0.12 },
-        tPhoto: { value: null }, tBase: { value: null }, tCur: { value: null }, tMask: { value: null }, tAdd: { value: null }, addW: { value: 0 }, relightW: { value: 0 }, photoK: { value: 1 }, texel: { value: new THREE.Vector2(0.001, 0.001) },
+        tPhoto: { value: null }, tBase: { value: null }, tCur: { value: null }, tMask: { value: null }, tAdd: { value: null }, addW: { value: 0 }, tAO: { value: null }, aoW: { value: 0 }, relightW: { value: 0 }, photoK: { value: 1 }, texel: { value: new THREE.Vector2(0.001, 0.001) },
         invProj: { value: new THREE.Matrix4() }, camRot: { value: new THREE.Matrix3() }, photoRotInv: { value: new THREE.Matrix3() }, photoProj: { value: new THREE.Matrix4() } },
     });
     this.quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.quadMat);
@@ -1948,9 +1956,48 @@ export class Engine {
     this.updateCutaway(true);
     this.renderer.setRenderTarget(this.rt);
     this.renderer.render(this.scene, this.camera);
+    this.quadMat.uniforms.aoW.value = this.renderAO() ? this.aoStrength : 0;
     this.updateRelight();
     this.present(null);
     this.onFrame?.();
+  }
+
+  // occlusione ambientale in spazio schermo: angoli, piedi dei mobili, pieghe del corpo.
+  // Solo nell'anteprima della stanza costruita; lo scatto in path tracing la calcola da sé.
+  renderAO(): boolean {
+    if (this.aoOff || !this.built) return false;
+    // alla risoluzione dei pixel CSS: su schermi retina metà dei pixel del render, sugli altri tutti
+    const k = 1 / Math.max(1, this.renderer.getPixelRatio());
+    const w = Math.max(1, Math.round(this.rt.width * k)), h = Math.max(1, Math.round(this.rt.height * k));
+    try {
+      if (!this.gtao) {
+        this.gtao = new GTAOPass(this.scene, this.camera, w, h);
+        this.gtao.output = GTAOPass.OUTPUT.Off;
+        this.gtao.updateGtaoMaterial({ radius: 0.4, distanceExponent: 1.5, thickness: 1.2, scale: 1, samples: 16 });
+        this.gtao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 8, rings: 3, samples: 16 });
+      } else if (this.gtao.width !== w || this.gtao.height !== h) this.gtao.setSize(w, h);
+      // fuori: vetri, foglie ritagliate, bagliori e segni dell'interfaccia
+      const hide: THREE.Object3D[] = [];
+      this.scene.traverseVisible((o) => {
+        if ((o as any).isSprite) { hide.push(o); return; }
+        const m = (o as THREE.Mesh).material as THREE.Material | THREE.Material[] | undefined;
+        if (!(o as THREE.Mesh).isMesh || !m) return;
+        const list = Array.isArray(m) ? m : [m];
+        if (list.some((x: any) => x.transparent || x.alphaTest > 0 || x.transmission > 0 || x.alphaMap || !x.depthWrite || x.colorWrite === false)) hide.push(o);
+      });
+      for (const o of hide) o.visible = false;
+      const bg = this.scene.background;
+      this.scene.background = null;
+      this.gtao.render(this.renderer, null as any, null as any, 0, false);
+      this.scene.background = bg;
+      for (const o of hide) o.visible = true;
+      this.quadMat.uniforms.tAO.value = this.gtao.pdRenderTarget.texture;
+      return true;
+    } catch (e) {
+      console.warn('AO', e);
+      this.aoOff = true;
+      return false;
+    }
   }
 
   // distanza di messa a fuoco: quella scelta, oppure la prima persona inquadrata, oppure il centro
@@ -2488,8 +2535,9 @@ export class Engine {
       }
       const prevMask = u.maskAlpha.value; u.maskAlpha.value = 1;
       const prevFc = u.falseColor.value; u.falseColor.value = 0;
+      const prevAo = u.aoW.value; u.aoW.value = builtPT ? 0 : (this.renderAO() ? this.aoStrength : 0);
       this.present(out);
-      u.maskAlpha.value = prevMask; u.falseColor.value = prevFc;
+      u.maskAlpha.value = prevMask; u.falseColor.value = prevFc; u.aoW.value = prevAo;
       const px = new Uint8Array(W * H * 4);
       this.renderer.readRenderTargetPixels(out, 0, 0, W, H, px);
       const fr = this.frameRect;
