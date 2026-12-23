@@ -6,6 +6,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 import type { Look } from './human';
+import { Capo, fabric, gunzip, outfitOf, readCapo, rim, trim } from './garments';
 
 export type Quality = 'light' | 'realistic';
 
@@ -67,16 +68,6 @@ const kind = (n: string) =>
 /** segno del path tracer per la pelle (uguale a SKIN_MARK di human.ts, ripetuto per non creare un giro di import) */
 const SKIN_MARK = 1e30;
 
-function tintCloth(c: THREE.Color, hue: number, light: number) {
-  if (!hue && !light) return c;
-  const hsl = { h: 0, s: 0, l: 0 };
-  c.getHSL(hsl);
-  // il tessuto ha il colore nella texture: la tinta moltiplica, quindi si parte da un bianco colorato
-  const t = new THREE.Color().setHSL(((hue / 360) % 1 + 1) % 1, hue ? 0.45 : 0, 1);
-  const L = light >= 0 ? 1 + light * 0.9 : 1 + light * 0.75;
-  return c.clone().multiply(t).multiplyScalar(L);
-}
-
 // l'esportazione dà a viso, corpo e abiti una copia ciascuno dello scheletro (stessi nomi): tutte le
 // maglie si legano a uno solo, così una posa muove tutto insieme. Le ossa che il principale non ha
 // (quelle del viso, i correttivi) si innestano sotto il loro genitore; il resto delle copie si toglie.
@@ -124,9 +115,7 @@ const once = <T,>(m: Map<string, Promise<T>>, k: string, f: () => Promise<T>) =>
 async function getGz(name: string): Promise<ArrayBuffer> {
   const r = await fetch(DIR() + name);
   if (!r.ok) throw new Error(name);
-  const b = await r.arrayBuffer(), h = new Uint8Array(b, 0, 2);
-  if (h[0] !== 0x1f || h[1] !== 0x8b) return b; // qualche server la decomprime da sé
-  return new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+  return gunzip(await r.arrayBuffer());
 }
 const readHead = (b: ArrayBuffer) => {
   const n = new DataView(b).getUint32(0, true);
@@ -203,7 +192,7 @@ const loadStrands = (name: string) => once(strandCache, name, async () => {
 });
 const ramp = (t: number, x: number[], y: number[]) => { let i = 1; while (i < x.length - 1 && t > x[i]) i++; const f = Math.min(1, Math.max(0, (t - x[i - 1]) / (x[i] - x[i - 1]))); return y[i - 1] + (y[i] - y[i - 1]) * f; };
 /** nastri sottili lungo le ciocche; keep = quota di ciocche (la versione leggera ne usa meno, più larghe) */
-function ribbons(s: Strands, move: (p: Float32Array, near: Int32Array) => void, face: FaceField, keep: number, wide: number) {
+function ribbons(s: Strands, move: (p: Float32Array, near: Int32Array) => void, face: FaceField, keep: number, wide: number, cap = Infinity) {
   if (!s.near) {
     s.near = face.coarse!.bind(s.p);
     // i punti lontani dalla testa seguono quello prima di loro nella ciocca
@@ -230,14 +219,14 @@ function ribbons(s: Strands, move: (p: Float32Array, near: Int32Array) => void, 
         N[v] = nx / nl; N[v + 1] = ny / nl; N[v + 2] = nz / nl;
         C[u] = c / 1.4; C[u + 1] = c ** 1.04 / 1.4; C[u + 2] = c ** 1.1 / 1.4; C[u + 3] = 1;
       }
-      if (j < m - 1) { I[k++] = q; I[k++] = q + 1; I[k++] = q + 2; I[k++] = q + 1; I[k++] = q + 3; I[k++] = q + 2; }
+      if (j < m - 1 && !(p[a + 1] > cap && p[a + 4] > cap)) { I[k++] = q; I[k++] = q + 1; I[k++] = q + 2; I[k++] = q + 1; I[k++] = q + 3; I[k++] = q + 2; }
     }
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(V, 3)); g.setAttribute('normal', new THREE.BufferAttribute(N, 3)); g.setAttribute('color', new THREE.BufferAttribute(C, 4));
   // il path tracer unisce tutte le maglie: servono gli stessi attributi
   g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(n * m * 4), 2));
-  g.setIndex(new THREE.BufferAttribute(I, 1));
+  g.setIndex(new THREE.BufferAttribute(k < I.length ? I.slice(0, k) : I, 1));
   return g;
 }
 
@@ -275,7 +264,7 @@ function skinTex(f: Fig, skin: string, hair: string, bald: boolean, beard: numbe
 }
 const normalTex = (f: Fig, age: number) => keepLast(['nor', f, age.toFixed(2)].join(), async () => {
   const [a, b] = await Promise.all([loadImg(`${f}-normali.webp`), loadImg(`${f}-normali-eta.webp`)]);
-  const [cv, x] = canvas(1024); x.drawImage(a, 0, 0, 1024, 1024); x.globalAlpha = Math.min(1, age * 1.1); x.drawImage(b, 0, 0, 1024, 1024);
+  const [cv, x] = canvas(1024); x.drawImage(a, 0, 0, 1024, 1024); x.globalAlpha = Math.min(1, age * 0.75); x.drawImage(b, 0, 0, 1024, 1024);
   return asTex(cv, false);
 });
 
@@ -343,8 +332,8 @@ function faceWeights(look: Look, fig: Fig) {
 // tagli: gli id vecchi (progetti già salvati) trovano il taglio nuovo più vicino
 const OLD_HAIR: Record<string, string> = { short01: 'ciuffo', short02: 'corti', short03: 'ciuffo', short04: 'indietro', bob01: 'frangia', bob02: 'caschetto', long01: 'lunghi', ponytail01: 'coda', braid01: 'chignon', afro01: 'afro' };
 export const MH_HAIR: [string, string][] = [['', 'Rasati'], ['cortissimi', 'Cortissimi'], ['corti', 'Corti'], ['ciuffo', 'Ciuffo'], ['indietro', 'Tirati indietro'], ['medi', 'Medi'], ['caschetto', 'Caschetto'], ['frangia', 'Con frangia'], ['lunghi', 'Lunghi'], ['mossi', 'Mossi'], ['ricci', 'Ricci'], ['afro', 'Afro'], ['coda', 'Coda'], ['chignon', 'Chignon']];
-const ONLY_WOMAN: Record<string, string> = { caschetto: 'medi', frangia: 'corti' };
-const hairOf = (look: Look, fig: Fig) => { const h = OLD_HAIR[look.hair] ?? look.hair; return fig === 'uomo' && ONLY_WOMAN[h] ? ONLY_WOMAN[h] : h; };
+export const ONLY_WOMAN: Record<string, string> = { caschetto: 'medi', frangia: 'corti' };
+export const hairOf = (look: Look, fig: Fig) => { const h = OLD_HAIR[look.hair] ?? look.hair; return fig === 'uomo' && ONLY_WOMAN[h] ? ONLY_WOMAN[h] : h; };
 const BROW: Record<string, number> = { eyebrow001: 1, eyebrow002: 1.35, eyebrow003: 1, eyebrow006: 0.6, eyebrow009: 1.5, eyebrow010: 0.95, eyebrow011: 0.45, eyebrow012: 0.7 };
 
 type Base = { scene: THREE.Object3D; near: WeakMap<THREE.BufferGeometry, Int32Array>; bones: Map<string, THREE.Vector3> };
@@ -356,6 +345,18 @@ const loadBase = (f: Fig) => once(bases, f, async () => {
   l.setMeshoptDecoder(MeshoptDecoder);
   const scene = (await l.loadAsync(`${DIR()}${f}.glb`)).scene;
   dequantize(scene);
+  // gli abiti e la pelle del corpo arrivano dai file .capo: del file di base restano viso, occhi, denti e mani
+  const drop: THREE.Object3D[] = [];
+  scene.traverse((o: any) => {
+    if (!o.isSkinnedMesh) return;
+    const k = kind(o.material.name);
+    if (k === 'abito') drop.push(o);
+    if (k !== 'corpo') return;
+    const g = o.geometry as THREE.BufferGeometry, hand = o.skeleton.bones.map((b: THREE.Bone) => /hand|lowerarm|thumb|index|middle|ring|pinky/i.test(b.name)), J = g.attributes.skinIndex, W = g.attributes.skinWeight, I = g.index!, keep: number[] = [];
+    const ok = (i: number) => { let w = 0; for (let c = 0; c < 4; c++) if (hand[J.getComponent(i, c)]) w += W.getComponent(i, c); return w > 0.5; };
+    for (let t = 0; t < I.count; t += 3) { const q = [I.getX(t), I.getX(t + 1), I.getX(t + 2)]; if (q.every(ok)) keep.push(...q); }
+    g.setIndex(keep);
+  });
   scene.updateMatrixWorld(true);
   const inv = new THREE.Matrix4(), M = new THREE.Matrix4(), v = new THREE.Vector3();
   scene.traverse((o: any) => {
@@ -370,6 +371,7 @@ const loadBase = (f: Fig) => once(bases, f, async () => {
     o.bind(new THREE.Skeleton(sk.bones, sk.boneInverses.map((b) => b.clone().multiply(o.bindMatrix).multiply(inv))), new THREE.Matrix4());
   });
   unifySkeletons(scene);
+  for (const o of drop) o.removeFromParent();
   scene.updateMatrixWorld(true);
   const bones = new Map<string, THREE.Vector3>();
   for (const n of Object.values(MH_MAP)) bones.set(n, scene.getObjectByName(n)!.getWorldPosition(new THREE.Vector3()));
@@ -396,14 +398,105 @@ function fixNormals(g: THREE.BufferGeometry, before: Float32Array, weld: Int32Ar
   for (let i = 0; i < cnt; i++) { const q = id[i] * 3; if (q < 0) continue; const x = n.getX(i) + B[q] - A[q], y = n.getY(i) + B[q + 1] - A[q + 1], z = n.getZ(i) + B[q + 2] - A[q + 2], l = Math.hypot(x, y, z) || 1; n.setXYZ(i, x / l, y / l, z / l); }
 }
 
+// ---------------------------------------------------------------- pelle del corpo e abiti
+const capi = new Map<string, Promise<Capo>>();
+const loadCapo = (f: Fig, n: string) => once(capi, f + n, () => getGz(`${f}-${n}.capo`).then(readCapo));
+const pixels = async (f: string, size: number) => { const im = await loadImg(f), [, x] = canvas(size); x.imageSmoothingQuality = 'high'; x.drawImage(im, 0, 0, size, size); return x.getImageData(0, 0, size, size); };
+const cloths = new Map<string, Promise<THREE.Texture>>();
+const cloth = (key: string, f: () => Promise<THREE.Texture>) => { const r = once(cloths, key, f); if (cloths.size > 24) cloths.delete(cloths.keys().next().value!); return r; };
+// colore della pelle dove finisce il viso: il corpo riparte da lì (gtex.py)
+const NECK: Record<Fig, Record<string, number[]>> = { donna: { chiara: [217, 178, 158], media: [176, 126, 98], scura: [79, 57, 42] }, uomo: { chiara: [227, 185, 159], media: [182, 132, 100], scura: [100, 67, 49] } };
+// la carnagione chiara, con la luce addosso, tende al gesso: un filo più calda e densa
+const WARM = new THREE.Color(0.92, 0.81, 0.74);
+const FLIPPED = /stringate|blazer|cappello/;
+
+async function dress(look: Look, fig: Fig, tone: string, light: boolean) {
+  const o = outfitOf(look, fig), size = light ? 1024 : 2048;
+  type Pezzo = { c: Capo; name: string; file: string; idx: Uint32Array; mat: THREE.MeshStandardMaterial };
+  const under = { nero: '#19191b', bianco: '#ebe8e2', carne: '#c39a80' }[look.under || ''] || (tone === 'scura' ? '#ebe8e2' : '#2a2a2e');
+  const want: { f: string; t?: string; col?: boolean; color: string; pat: any; rough: number; slot: string }[] = [];
+  const gonna = /gonna/.test(o.bot.id);
+  if (!o.bot.id || gonna) want.push({ f: 'slip', color: under, pat: 'unita', rough: 0.8, slot: 'intimo' });
+  if (!o.top.id && fig === 'donna') want.push({ f: 'sport', color: under, pat: 'unita', rough: 0.8, slot: 'intimo' });
+  if (o.bot.id) want.push({ f: o.bot.f || o.bot.id, t: o.bot.t, col: o.bot.col, color: o.botColor, pat: o.botPat, rough: o.bot.rough || 0.85, slot: 'sotto' });
+  if (o.top.id) want.push({ f: o.top.f || o.top.id, t: o.top.t, col: o.top.col, color: o.topColor, pat: o.topPat, rough: o.top.rough || 0.85, slot: 'sopra' });
+  if (o.shoes.id) want.push({ f: o.shoes.id, t: o.shoes.t, col: o.shoes.col, color: o.shoesColor, pat: o.shoesPat, rough: 0.42, slot: 'scarpe' });
+  if (look.hat) want.push({ f: 'cappello', t: 'cappello', color: '#4a4038', pat: 'melange', rough: 0.9, slot: 'cappello' });
+  const [pelle, piedi, skinMap, skinNor, ...cc] = await Promise.all([loadCapo(fig, 'pelle'), loadCapo(fig, 'piedi'), texOf('pelle-c.webp'), texOf('pelle-n.webp', false), ...want.map((w) => loadCapo(fig, w.f))]) as [Capo, Capo, THREE.Texture, THREE.Texture, ...Capo[]];
+  for (const t of [skinMap, skinNor]) if (t.wrapS !== THREE.RepeatWrapping) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.needsUpdate = true; }
+  const out: Pezzo[] = [];
+  const mats = await Promise.all(want.map(async (w, i) => {
+    const c = cc[i], m = new THREE.MeshStandardMaterial({ roughness: w.rough, metalness: 0, side: THREE.DoubleSide });
+    m.map = await cloth([w.t, w.col, w.color, w.pat, c.metri, size].join(), async () => fabric(w.color, w.pat, c.metri, size, w.t ? await pixels(`capo-${w.t}-c.webp`, size) : null, w.col ? await pixels(`capo-${w.t}-col.webp`, size) : null, w.t === 'blazer'));
+    if (w.t && !/blazer|cappello/.test(w.t)) { m.normalMap = await texOf(`capo-${w.t}-n.webp`, false); if (FLIPPED.test(w.t)) m.normalScale.set(1, -1); }
+    m.userData.mh = 'abito'; m.name = w.slot;
+    return m;
+  }));
+  // gli strati: chi sta dentro si taglia sotto chi sta fuori
+  const at = (s: string) => want.findIndex((w) => w.slot === s), S = at('sopra'), B = at('sotto'), Z = at('scarpe');
+  const idx = cc.map((c) => c.idx), H = 0.2;
+  if (S >= 0 && B >= 0) {
+    if (o.top.dentro) idx[S] = trim(cc[S], idx[S], rim(cc[B], 1, 0, H).map((v) => v - 0.018), false, 0, H);
+    else idx[B] = trim(cc[B], idx[B], rim(cc[S], -1, 0, H).map((v) => v + 0.03), true, 0, H);
+  }
+  if (Z >= 0 && B >= 0 && /pantaloni/.test(cc[B] ? want[B].f : '') && !/ini/.test(want[B].f)) {
+    let hem = Infinity; for (let i = 0; i < cc[B].n; i++) hem = Math.min(hem, cc[B].pos[i * 3 + 1]);
+    idx[Z] = trim(cc[Z], idx[Z], new Float32Array(48).fill(hem + 0.03), true, 0, 9);
+  }
+  want.forEach((w, i) => out.push({ c: cc[i], file: w.f, name: w.slot === 'scarpe' ? 'scarpe' : 'abito', idx: idx[i], mat: mats[i] }));
+  // pelle: solo dove nessun capo la copre
+  const n0 = Math.ceil(pelle.n / 8), hide = (c: Capo, off: number) => {
+    const h = new Uint8Array(c.n);
+    want.forEach((w, k) => { if (w.slot === 'cappello') return; const m = cc[k].mask; for (let i = 0; i < c.n; i++) if (m[off + (i >> 3)] & (1 << (i & 7))) h[i] = 1; });
+    const keep: number[] = [];
+    for (let t = 0; t < c.idx.length; t += 3) if (!(h[c.idx[t]] && h[c.idx[t + 1]] && h[c.idx[t + 2]])) keep.push(c.idx[t], c.idx[t + 1], c.idx[t + 2]);
+    return new Uint32Array(keep);
+  };
+  const [r, g, b] = NECK[fig][tone].map((v) => v / 255), base = new THREE.Color().setRGB(r, g, b, THREE.SRGBColorSpace).multiplyScalar(1 / 0.2159);
+  if (tone === 'chiara') base.multiply(WARM);
+  const sm = new THREE.MeshStandardMaterial({ map: skinMap, normalMap: skinNor, roughness: 0.52, metalness: 0, color: base });
+  sm.normalScale.set(0.5, 0.5); sm.userData.mh = 'corpo'; sm.name = 'corpo';
+  out.push({ c: pelle, file: 'pelle', name: 'pelle', idx: hide(pelle, 0), mat: sm });
+  const feet = o.shoes.id ? new Uint32Array(0) : hide(piedi, n0);
+  if (feet.length) out.push({ c: piedi, file: 'piedi', name: 'piedi', idx: feet, mat: sm });
+  // anche la maglia del viso scende fin sul petto: sotto gli abiti si toglie
+  const n1 = n0 + Math.ceil(piedi.n / 8), masks = cc.filter((_, k) => want[k].slot !== 'cappello').map((c) => c.mask);
+  const chest = (i: number) => i >= 0 && masks.some((m) => m[n1 + (i >> 3)] & (1 << (i & 7)));
+  return { out, chest };
+}
+
+// attorno al collo il viso ha pesi suoi sulle ossa: il corpo e gli abiti che lo toccano li prendono da lui,
+// altrimenti muovendo le braccia la pelle del petto passerebbe attraverso la stoffa
+type Rig = { joints: string[]; ji: Uint16Array; jw: Float32Array };
+const rigs = new Map<string, Rig>();
+function neckRig(key: string, c: Capo, scene: THREE.Object3D, face: FaceField): Rig {
+  const old = rigs.get(key); if (old) return old;
+  let head: any; scene.traverse((o: any) => { if (o.isSkinnedMesh && kind(o.material.name) === 'viso' && (!head || o.geometry.attributes.position.count > head.geometry.attributes.position.count)) head = o; });
+  const g = head.geometry as THREE.BufferGeometry, J = g.attributes.skinIndex, W = g.attributes.skinWeight, inv = new Int32Array(face.n).fill(-1), bind = face.bind(g.attributes.position.array);
+  bind.forEach((v, i) => { if (v >= 0) inv[v] = i; });
+  const joints = [...c.joints], id = new Map(joints.map((n, i) => [n, i])), ji = Uint16Array.from(c.ji), jw = Float32Array.from(c.jw, (v) => v / 255);
+  const fj = head.skeleton.bones.map((b: THREE.Bone) => { if (!id.has(b.name)) { id.set(b.name, joints.length); joints.push(b.name); } return id.get(b.name)!; });
+  for (let i = 0; i < c.n; i++) {
+    const v = c.near![i], f = v >= 0 ? inv[v] : -1;
+    if (f < 0) continue;
+    const d = Math.hypot(c.pos[i * 3] - face.pos[v * 3], c.pos[i * 3 + 1] - face.pos[v * 3 + 1], c.pos[i * 3 + 2] - face.pos[v * 3 + 2]), k = 1 - sm(d, 0.012, 0.04);
+    if (k <= 0) continue;
+    const m = new Map<number, number>();
+    for (let q = 0; q < 4; q++) { const a = ji[i * 4 + q], b = fj[J.getComponent(f, q)]; m.set(a, (m.get(a) || 0) + jw[i * 4 + q] * (1 - k)); m.set(b, (m.get(b) || 0) + W.getComponent(f, q) * k); }
+    const l = [...m].sort((a, b) => b[1] - a[1]).slice(0, 4), t = l.reduce((a, b) => a + b[1], 0) || 1;
+    for (let q = 0; q < 4; q++) { ji[i * 4 + q] = l[q]?.[0] ?? 0; jw[i * 4 + q] = (l[q]?.[1] ?? 0) / t; }
+  }
+  const r = { joints, ji, jw }; rigs.set(key, r); return r;
+}
+
 // costruisce il personaggio a riposo: pronto per prepare() di figure.ts con MH_MAP
 export async function buildMetaHuman(look: Look, fig: Fig = 'donna', skin = 'chiara', q: Quality = getQuality()): Promise<THREE.Group> {
   const style = hairOf(look, fig), light = q === 'light', size = light ? 1024 : 2048;
   const tone = ['chiara', 'media', 'scura'].includes(skin) ? skin : 'media';
   const age = Math.max(0, look.age), hairHex = look.hairColor || '#3b2a20';
-  const [base, face, hair, lash, tSkin, tNor, tBody, tEye] = await Promise.all([
-    loadBase(fig), loadFace(fig), style ? loadStrands(`${fig}-${style}`) : null, loadStrands(`${fig}-ciglia`),
-    skinTex(fig, tone, hairHex, !style, look.beard || 0, BROW[look.brows] ?? 1, age, size), normalTex(fig, age), texOf(`${fig}-corpo-${tone}.webp`), texOf(`occhi-${look.eyes || 'brown'}.webp`),
+  const [base, face, hair, lash, wear, tSkin, tNor, tBody, tEye] = await Promise.all([
+    loadBase(fig), loadFace(fig), style ? loadStrands(`${fig}-${style}`) : null, loadStrands(`${fig}-ciglia`), dress(look, fig, tone, light),
+    skinTex(fig, tone, hairHex, !style, look.beard || 0, (BROW[look.brows] ?? 1) * (fig === 'donna' ? 0.72 : 0.85), age, size), normalTex(fig, age), texOf(`${fig}-corpo-${tone}.webp`), texOf(`occhi-${look.eyes || 'brown'}.webp`),
   ]);
   if (!tEye.userData.ok) { tEye.repeat.set(1.28, 1.28); tEye.offset.set(-0.14, -0.14); tEye.userData.ok = true; }
   const group = new THREE.Group();
@@ -431,12 +524,13 @@ export async function buildMetaHuman(look: Look, fig: Fig = 'donna', skin = 'chi
     const m = (o.material as THREE.MeshStandardMaterial).clone(), k = kind(m.name);
     m.userData.mh = k;
     const src = o.geometry as THREE.BufferGeometry, pos = src.attributes.position as THREE.BufferAttribute;
-    if (k === 'viso' || k === 'corpo' || k === 'abito') {
+    if (k === 'viso' || k === 'corpo') {
       if (k === 'viso' || bf) {
         if (!base.near.has(src)) base.near.set(src, k === 'viso' ? face.bind(pos.array) : new Int32Array(pos.count).fill(-1));
         const near = base.near.get(src)!, g = src.clone();
         move((g.attributes.position as THREE.BufferAttribute).array as Float32Array, near);
         fixNormals(g, pos.array as Float32Array, k === 'viso' ? near : null);
+        if (k === 'viso') { const I = g.index!, keep: number[] = []; for (let t = 0; t < I.count; t += 3) { const a = I.getX(t), b = I.getX(t + 1), c = I.getX(t + 2); if (!(wear.chest(near[a]) && wear.chest(near[b]) && wear.chest(near[c]))) keep.push(a, b, c); } g.setIndex(keep); }
         o.geometry = g;
       }
     } else {
@@ -449,13 +543,12 @@ export async function buildMetaHuman(look: Look, fig: Fig = 'donna', skin = 'chi
     if (k === 'viso' || k === 'corpo') {
       m.map = k === 'viso' ? tSkin : tBody;
       if (k === 'viso') { m.normalMap = tNor; m.normalScale.set(0.9, 0.9); }
-      m.roughness = 0.5; m.metalness = 0; m.color.set('#ffffff');
+      m.roughness = 0.5; m.metalness = 0; m.color.set('#ffffff'); if (tone === 'chiara') m.color.copy(WARM);
       // pelle: il path tracer la riconosce e ammorbidisce il passaggio luce/ombra (vedi Engine.initPT)
       (m as any).attenuationDistance = SKIN_MARK;
-      if (look.skinLight) m.color.setScalar(look.skinLight >= 0 ? 1 + look.skinLight * 0.35 : 1 + look.skinLight * 0.45);
-      if (k === 'corpo') o.name = 'pelle';
+      if (look.skinLight) m.color.multiplyScalar(look.skinLight >= 0 ? 1 + look.skinLight * 0.35 : 1 + look.skinLight * 0.45);
+      if (k === 'corpo') o.name = 'mani';
     } else if (k === 'occhio') { m.map = tEye; m.color.set('#ffffff'); m.roughness = 0.08; }
-    else if (k === 'abito') m.color.copy(tintCloth(m.color, look.outfitHue || 0, look.outfitLight || 0));
     o.material = m;
     if (o.morphTargetDictionary && o.morphTargetInfluences) {
       o.morphTargetInfluences.fill(0);
@@ -464,17 +557,42 @@ export async function buildMetaHuman(look: Look, fig: Fig = 'donna', skin = 'chi
       for (const x of ['Left', 'Right']) put((lids > 0 ? 'eyeWide' : 'eyeSquint') + x, Math.abs(lids) * 0.7);
     }
   });
+  // corpo e abiti: stesse trasformazioni del viso, stesse ossa
+  const boneOf = (n: string) => scene.getObjectByName(n) as THREE.Bone;
+  let cap = Infinity;
+  group.updateMatrixWorld(true);
+  for (const { c, name, file, idx, mat } of wear.out) {
+    if (!c.near) c.near = face.bind(c.pos);
+    const g = new THREE.BufferGeometry(), p = c.pos.slice(), hat = mat.name === 'cappello';
+    if (hat) c.near.fill(-1);
+    move(p, c.near);
+    g.setAttribute('position', new THREE.BufferAttribute(p, 3));
+    g.setAttribute('normal', new THREE.BufferAttribute(c.nor.slice(), 3));
+    g.setAttribute('uv', new THREE.BufferAttribute(c.uv, 2));
+    const rig = neckRig(fig + file, c, base.scene, face);
+    g.setAttribute('skinIndex', new THREE.BufferAttribute(rig.ji, 4));
+    g.setAttribute('skinWeight', new THREE.BufferAttribute(rig.jw, 4));
+    g.setIndex(new THREE.BufferAttribute(c.idx, 1));
+    fixNormals(g, c.pos, c.weld);
+    g.setIndex(new THREE.BufferAttribute(idx, 1));
+    if (hat) { let lo = Infinity; for (let i = 1; i < p.length; i += 3) lo = Math.min(lo, p[i]); cap = lo + 0.03; }
+    if (mat.userData.mh === 'corpo') { (mat as any).attenuationDistance = SKIN_MARK; if (look.skinLight && !mat.userData.lit) { mat.userData.lit = 1; mat.color.multiplyScalar(look.skinLight >= 0 ? 1 + look.skinLight * 0.35 : 1 + look.skinLight * 0.45); } }
+    const mesh = new THREE.SkinnedMesh(g, mat), bones = rig.joints.map(boneOf);
+    mesh.name = name; mesh.castShadow = mesh.receiveShadow = true; mesh.frustumCulled = false;
+    group.add(mesh);
+    mesh.bind(new THREE.Skeleton(bones, bones.map((b) => b.matrixWorld.clone().invert())), new THREE.Matrix4());
+  }
   // capelli e ciglia si attaccano all'osso della testa, così seguono le pose
   const head = scene.getObjectByName('head') as THREE.Bone;
   group.updateMatrixWorld(true);
   const add = (s: Strands, name: string, mat: THREE.MeshStandardMaterial, keep: number, wide: number) => {
-    const mesh = new THREE.Mesh(ribbons(s, move, face, keep, wide), mat);
+    const mesh = new THREE.Mesh(ribbons(s, move, face, keep, wide, name === 'capelli' ? cap : Infinity), mat);
     mesh.name = name; mesh.castShadow = mesh.receiveShadow = true; mesh.frustumCulled = false;
     group.add(mesh); mesh.updateMatrixWorld(true); head.attach(mesh);
   };
   const hm = (c: string, mh: string) => { const m = new THREE.MeshStandardMaterial({ color: c, vertexColors: true, roughness: 0.42, metalness: 0, side: THREE.DoubleSide }); m.userData.mh = mh; return m; };
   if (hair) add(hair, 'capelli', hm(hairHex, 'capelli'), light ? 0.34 : 1, light ? 1.9 : 1);
-  add(lash, 'ciglia', hm('#1a1210', 'peli'), 1, 1);
+  add(lash, 'ciglia', hm('#1a1210', 'peli'), fig === 'donna' ? 0.75 : 0.6, 0.6);
   group.updateMatrixWorld(true);
   return group;
 }

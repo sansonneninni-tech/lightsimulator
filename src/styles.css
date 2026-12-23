@@ -278,7 +278,14 @@ table.kit th{font-weight:600;font-size:11px;color:#666}
 #creator{position:fixed;inset:0;z-index:35;display:flex;background:#0b0b0c;animation:grow .25s var(--ease)}
 #creator .cr-stage{flex:1;position:relative;min-width:0;cursor:grab}
 #creator .cr-stage canvas{display:block}
-#creator .cr-top{position:absolute;left:16px;top:16px;display:flex;gap:8px;z-index:2}
+#creator .cr-top{position:absolute;left:16px;right:44px;top:16px;display:flex;flex-wrap:wrap;gap:8px;z-index:2;pointer-events:none}
+#creator .cr-top .seg{pointer-events:auto}
+.cr-body .cr-sw+.chips{margin-bottom:16px}
+.cr-sw{display:flex;flex-wrap:wrap;gap:8px;padding:8px 0 10px}
+.cr-sw button,.cr-sw label{width:24px;height:24px;border-radius:50%;border:1px solid rgba(255,255,255,.18);padding:0;cursor:pointer;position:relative;flex:none}
+.cr-sw .on{box-shadow:0 0 0 2px #1c1c1e,0 0 0 4px rgba(255,255,255,.9)}
+.cr-sw label::after{content:'+';position:absolute;inset:0;display:grid;place-items:center;color:#fff;font:600 13px/1 system-ui;text-shadow:0 0 3px #000}
+.cr-sw input{position:absolute;inset:0;opacity:0;cursor:pointer;width:100%;height:100%}
 #creator .seg{display:flex;background:rgba(28,28,30,.82);backdrop-filter:blur(12px);border-radius:10px;padding:3px;gap:2px}
 #creator .seg button{border:0;background:none;color:var(--t2);font:500 12px/1 inherit;padding:8px 12px;border-radius:8px;cursor:pointer}
 #creator .seg button.on{background:rgba(255,255,255,.9);color:#0A0A0B}

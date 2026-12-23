@@ -26,7 +26,8 @@ export interface Look {
   expr: string;
   skinLight: number; // -1..1, ritocco della carnagione
   beard?: number;    // barba, 0..1 (solo uomo)
-  mh?: string;       // personaggio realistico MetaHuman (vuoto = personaggio MakeHuman personalizzabile)
+  topColor?: string; bottomColor?: string; shoesColor?: string; // colori dei capi ('' = quello del capo)
+  topPat?: string; bottomPat?: string; // fantasia del tessuto
 }
 
 export const HAIR_COLORS = [
@@ -51,8 +52,8 @@ export function defaultLook(figure: 'uomo' | 'donna' = 'uomo', skin = 'media'): 
   const race: [number, number, number] = skin === 'scura' ? [0.8, 0.05, 0.15] : skin === 'chiara' ? [0.05, 0.05, 0.9] : [0.25, 0.25, 0.5];
   return {
     age: 0.1, muscle: 0.5, weight: 0.5, breast: 0, race, form: '', s: {},
-    hair: figure === 'donna' ? 'long01' : 'short02', hairColor: '#3b2a20', brows: figure === 'donna' ? 'eyebrow010' : 'eyebrow001', eyes: 'brown',
-    outfit: figure === 'donna' ? 'female_casualsuit01' : 'male_casualsuit01', top: figure === 'donna' ? 'female_casualsuit01' : 'male_casualsuit01', bottom: figure === 'donna' ? 'female_casualsuit01' : 'male_casualsuit01', under: '', outfitHue: 0, outfitLight: 0, shoes: figure === 'donna' ? 'shoes02' : 'shoes01', hat: '', expr: 'neutra', skinLight: 0,
+    hair: figure === 'donna' ? 'lunghi' : 'corti', hairColor: '#3b2a20', brows: figure === 'donna' ? 'eyebrow010' : 'eyebrow001', eyes: 'brown',
+    outfit: '', top: figure === 'donna' ? 'maglietta' : 'camicia', bottom: 'jeans', under: '', outfitHue: 0, outfitLight: 0, shoes: figure === 'donna' ? 'ballerine' : 'stringate', hat: '', expr: 'neutra', skinLight: 0,
   };
 }
 

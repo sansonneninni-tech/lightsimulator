@@ -1,9 +1,9 @@
-// Figura umana realistica: personaggi MakeHuman (CC0) costruiti sull'aspetto scelto e guidati dal
+// Figura umana realistica: personaggi MetaHuman costruiti sull'aspetto scelto e guidati dal
 // manichino, che resta invisibile sotto (pose, maniglie delle articolazioni e selezione usano quello).
 import * as THREE from 'three';
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 
-import { buildHuman, defaultLook, HUMAN_MAP, Look } from './human';
+import { defaultLook, Look } from './human';
 import { buildMetaHuman, getQuality, MH_MAP } from './metahuman';
 
 type Template = { scene: THREE.Object3D; hipsH: number; rest: Map<string, THREE.Quaternion>; map: Record<string, string> };
@@ -26,12 +26,14 @@ function prepare(scene: THREE.Object3D, map: Record<string, string>): Template {
   scene.updateMatrixWorld(true);
   const by = (j: string) => scene.getObjectByName(map[j])!;
   // da braccia aperte a braccia lungo i fianchi (come il manichino a riposo)
+  // e appena scostate e in avanti, come le tiene chi sta in piedi rilassato
   for (const s of ['_l', '_r']) {
+    const down = new THREE.Vector3(s === '_l' ? 0.05 : -0.05, -1, 0.07).normalize();
     const arm = by('shoulder' + s), fore = by('elbow' + s), hand = by('wrist' + s);
     arm.getWorldPosition(v1); fore.getWorldPosition(v2);
-    rotateWorld(arm, new THREE.Quaternion().setFromUnitVectors(v2.clone().sub(v1).normalize(), new THREE.Vector3(0, -1, 0)));
+    rotateWorld(arm, new THREE.Quaternion().setFromUnitVectors(v2.clone().sub(v1).normalize(), down));
     fore.getWorldPosition(v1); hand.getWorldPosition(v2);
-    rotateWorld(fore, new THREE.Quaternion().setFromUnitVectors(v2.clone().sub(v1).normalize(), new THREE.Vector3(0, -1, 0)));
+    rotateWorld(fore, new THREE.Quaternion().setFromUnitVectors(v2.clone().sub(v1).normalize(), down));
   }
   // gambe dritte sotto le anche (la maglia nasce a gambe leggermente aperte)
   for (const s of ['_l', '_r']) {
@@ -55,19 +57,18 @@ function prepare(scene: THREE.Object3D, map: Record<string, string>): Template {
   return { scene, hipsH, rest, map };
 }
 
-export const prepareHuman = (g: THREE.Object3D, mh = false) => prepare(g, mh ? MH_MAP : HUMAN_MAP);
+export const prepareHuman = (g: THREE.Object3D, _mh = true) => prepare(g, MH_MAP);
 
 type P = { figure?: 'uomo' | 'donna'; skin: string; look?: Look };
 const lookOf = (p: P) => ({ ...defaultLook(p.figure || 'uomo', p.skin), ...(p.look || {}) }); // i progetti vecchi possono non avere i campi nuovi
-export const figureModel = (p: P) => { const l = lookOf(p); return JSON.stringify([p.figure || 'uomo', p.skin, l, l.mh ? getQuality() : '']); };
+export const figureModel = (p: P) => { const l = lookOf(p); return JSON.stringify([p.figure || 'uomo', p.skin, l, getQuality()]); };
 
 export function loadFigure(model: string): Promise<Template | null> {
   if (templates.has(model)) return Promise.resolve(templates.get(model)!);
   if (!loading.has(model)) {
     const [figure, skin, look] = JSON.parse(model);
-    const mh = !!look.mh;
-    loading.set(model, (mh ? buildMetaHuman(look, figure, skin) : buildHuman(look, figure, skin))
-      .then((g) => { const t = prepare(g, mh ? MH_MAP : HUMAN_MAP); templates.set(model, t); return t; })
+    loading.set(model, buildMetaHuman(look, figure, skin)
+      .then((g) => { const t = prepare(g, MH_MAP); templates.set(model, t); return t; })
       .catch((e) => { console.warn('figura non caricata', e); templates.set(model, null); return null; }));
   }
   return loading.get(model)!;
