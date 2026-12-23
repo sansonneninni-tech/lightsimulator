@@ -107,7 +107,8 @@ function unifySkeletons(scene: THREE.Object3D) {
 
 // ---------------------------------------------------------------- dati generati da tools/metahuman
 type Fig = 'uomo' | 'donna';
-const DIR = () => `${import.meta.env.BASE_URL}human/mh/`;
+declare const __MH_DIR__: string;
+const DIR = () => `${import.meta.env.BASE_URL}human/${__MH_DIR__}/`;
 const once = <T,>(m: Map<string, Promise<T>>, k: string, f: () => Promise<T>) => {
   if (!m.has(k)) m.set(k, f().catch((e) => { m.delete(k); throw e; }));
   return m.get(k)!;
