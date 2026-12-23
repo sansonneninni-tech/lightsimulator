@@ -1,0 +1,9 @@
+<body style="margin:0;background:#222"><script type="module">
+import * as THREE from 'three'; import {RoomEnvironment} from 'three/examples/jsm/environments/RoomEnvironment.js'; import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js';
+const L=new URLSearchParams(location.search).get('l').split(','),S=380,A=[.5,2.6];
+const r=new THREE.WebGLRenderer({antialias:true,preserveDrawingBuffer:true});r.setSize(L.length*S,A.length*S);document.body.append(r.domElement);r.toneMapping=THREE.AgXToneMapping;r.setScissorTest(true);
+const sc=new THREE.Scene();sc.background=new THREE.Color('#55565c');sc.environment=new THREE.PMREMGenerator(r).fromScene(new RoomEnvironment(),.04).texture;sc.environmentIntensity=.5;const k=new THREE.DirectionalLight('#fff4e8',2.8);k.position.set(-1,1.2,1.4);sc.add(k);
+for(let i=0;i<L.length;i++){const g=(await new GLTFLoader().loadAsync('/_mh/w/mint/'+L[i]+'.glb')).scene;const b=new THREE.Box3().setFromObject(g),c=b.getCenter(new THREE.Vector3()),z=b.getSize(new THREE.Vector3());let h=Math.max(z.x,z.y,z.z);if(L[i].match(/man-with/)){c.y=b.max.y-h*.09;h*=.2}sc.add(g);
+A.forEach((a,j)=>{const m=new THREE.PerspectiveCamera(25,1,.01,50);m.position.set(c.x+Math.sin(a)*h*2.6,c.y+h*.3,c.z+Math.cos(a)*h*2.6);m.lookAt(c);r.setViewport(i*S,j*S,S,S);r.setScissor(i*S,j*S,S,S);r.render(sc,m)});sc.remove(g)}
+document.title='ok';
+</script>

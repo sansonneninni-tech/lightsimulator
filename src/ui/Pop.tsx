@@ -21,8 +21,12 @@ export default function Pop({ x, y, width = 300, children, anchor = 'side', bott
     if (!phone) return;
     setPos({ left: 8, bottom: 8, ox: x - 8, oy: 0 });
   }, [phone, x]);
+  // se il foglio si abbassa perché si sta trascinando una maniglia, la vista resta ferma sotto il dito
+  const still = useRef(false);
   useLayoutEffect(() => {
     if (!phone || !pos || !el.current) return;
+    if (snap !== 0) still.current = false;
+    if (still.current) return;
     const top = el.current.getBoundingClientRect().top;
     eng()?.setViewShift((innerHeight - top) / 2);
   }, [phone, pos, hgt, snap]);
@@ -45,7 +49,7 @@ export default function Pop({ x, y, width = 300, children, anchor = 'side', bott
       const t = ev.target as HTMLElement;
       if (el.current?.contains(t) || t.closest?.('.pop,#dock,.chrome,#viewer')) return;
       const sx = ev.clientX, sy = ev.clientY;
-      const mv = (m: PointerEvent) => { if (Math.hypot(m.clientX - sx, m.clientY - sy) > 10) { setSnap(0); end(); } };
+      const mv = (m: PointerEvent) => { if (Math.hypot(m.clientX - sx, m.clientY - sy) > 10) { still.current = !!t.closest?.('.handle,.joint'); setSnap(0); end(); } };
       const end = () => { removeEventListener('pointermove', mv, true); removeEventListener('pointerup', end, true); removeEventListener('pointercancel', end, true); };
       addEventListener('pointermove', mv, true); addEventListener('pointerup', end, true); addEventListener('pointercancel', end, true);
     };

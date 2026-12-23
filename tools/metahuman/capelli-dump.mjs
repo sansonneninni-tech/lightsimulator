@@ -1,0 +1,7 @@
+// node capelli-dump.mjs <cartella di uscita>: estrae dai GLB MetaHuman le carte dei capelli e delle ciglia (posizione, normale, uv, indici)
+import { NodeIO } from '@gltf-transform/core'; import { ALL_EXTENSIONS } from '@gltf-transform/extensions'; import draco3d from 'draco3dgltf'; import fs from 'fs';
+const io=new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies({'draco3d.decoder':await draco3d.createDecoderModule()}), out=process.argv[2];
+for(const b of ['ada','bo','bruce']){const r=(await io.read(`public/_mh/${b}.glb`)).getRoot();
+ for(const n of r.listNodes()){const m=n.getMesh();if(!m||!/^(Hair|Beard|Mustache|Eyebrows)/.test(m.getName()))continue;const p=m.listPrimitives()[0],w=n.getWorldMatrix(),f=(k,s)=>{const a=p.getAttribute(k),t=new Float32Array(a.getCount()*s),e=[];for(let i=0;i<a.getCount();i++){a.getElement(i,e);for(let c=0;c<s;c++)t[i*s+c]=e[c]}return t};
+  const nm=`${out}/${b}-${m.getName().split('_Cards')[0].split('_CardMesh')[0].toLowerCase()}`,v=f('POSITION',3),q=f('NORMAL',3),X=(t,d)=>{for(let i=0;i<t.length;i+=3){const[x,y,z]=[t[i],t[i+1],t[i+2]];for(let c=0;c<3;c++)t[i+c]=w[c]*x+w[4+c]*y+w[8+c]*z+d*w[12+c]}return t};
+  fs.writeFileSync(nm+'.p',X(v,1));fs.writeFileSync(nm+'.n',X(q,0));fs.writeFileSync(nm+'.u',f('TEXCOORD_0',2));if(p.getAttribute('TEXCOORD_1'))fs.writeFileSync(nm+'.u1',f('TEXCOORD_1',2));fs.writeFileSync(nm+'.i',Uint32Array.from(p.getIndices().getArray()));console.log(nm,v.length/3);}}

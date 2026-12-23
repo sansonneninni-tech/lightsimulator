@@ -43,11 +43,26 @@ void main(){
 
 const ATROUS = `
 precision highp float;
-uniform sampler2D tIn; uniform sampler2D tNrm; uniform sampler2D tDist; uniform vec2 texel; uniform float stepW; uniform float sigL;
+uniform sampler2D tIn; uniform sampler2D tNrm; uniform sampler2D tDist; uniform sampler2D tCov; uniform vec2 texel; uniform float stepW; uniform float sigL;
 varying vec2 vUv;
 float lum(vec3 c){ return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
 void main(){
   vec4 cp = texture2D(tIn, vUv);
+  // capelli, ciglia, sopracciglia: più sottili di un pixel, normali e distanze non li descrivono.
+  // Si sfumano appena, solo tra pixel coperti allo stesso modo, e non si mescolano mai alla pelle vicina
+  float hp = texture2D(tCov, vUv).r;
+  if (hp > 0.02) {
+    if (stepW > (sigL > 5.0 ? 4.5 : 2.5)) { gl_FragColor = cp; return; }
+    vec4 s = vec4(0.0); float ws = 0.0; float l = lum(cp.rgb);
+    for (int i = -1; i <= 1; i++) for (int j = -1; j <= 1; j++) {
+      vec2 uv = vUv + vec2(float(i), float(j)) * texel * stepW;
+      vec4 q = texture2D(tIn, uv);
+      float w = (i == 0 && j == 0 ? 1.0 : 0.5) * exp(-abs(texture2D(tCov, uv).r - hp) / 0.25) * exp(-abs(lum(q.rgb) - l) / (0.12 * sigL * sigL * max(l, lum(q.rgb)) + 1e-3));
+      if (!(w >= 0.0)) continue;
+      s += q * w; ws += w;
+    }
+    gl_FragColor = ws > 0.0 ? s / ws : cp; return;
+  }
   float zp = texture2D(tDist, vUv).r;
   if (zp > 1.0e6) { gl_FragColor = cp; return; }
   vec3 np = texture2D(tNrm, vUv).rgb * 2.0 - 1.0;
@@ -62,16 +77,18 @@ void main(){
     vec2 uv = vUv + vec2(float(i), float(j)) * texel * stepW;
     vec4 cq = texture2D(tIn, uv);
     float zq = texture2D(tDist, uv).r;
-    if (zq > 1.0e6) continue;
+    float hq = texture2D(tCov, uv).r;
+    if (zq > 1.0e6 || hq > 0.15) continue;
     vec3 nq = texture2D(tNrm, uv).rgb * 2.0 - 1.0;
     float h = k[abs(i)] * k[abs(j)];
     float wz = exp(-abs(zp - zq) / (0.012 * zp * stepW + 0.002));
     float wn = pow(max(0.0, dot(np, nq)), 48.0);
     float wl = exp(-abs(lp - lum(cq.rgb)) / (sigL * sqrt(vb) + 1e-5 + 0.002 * lp));
-    float w = h * wz * wn * wl;
+    float w = h * wz * wn * wl * (1.0 - smoothstep(0.02, 0.15, hq));
+    if (!(w > 0.0) || !(w < 1.0e6)) continue; // una guida rovinata (NaN) non deve allargarsi a riquadro nero
     sum += cq.rgb * w; wsum += w; vsum += w * w * cq.a;
   }
-  if (wsum < 1e-8) { gl_FragColor = cp; return; }
+  if (!(wsum > 1e-8)) { gl_FragColor = cp; return; }
   gl_FragColor = vec4(sum / wsum, vsum / (wsum * wsum));
 }`;
 
@@ -83,10 +100,12 @@ void main(){
   vec3 c = texture2D(tIn, vUv).rgb;
   vec3 e = texture2D(tEmit, vUv).rgb;
   if (texture2D(tDist, vUv).r > 1.0e6) { gl_FragColor = vec4(c + e, 1.0); return; }
-  gl_FragColor = vec4(c * max(texture2D(tAlb, vUv).rgb, vec3(0.03)) + e, 1.0);
+  vec3 a = texture2D(tAlb, vUv).rgb;
+  if (!(a.r + a.g + a.b >= 0.0)) a = vec3(0.4);
+  gl_FragColor = vec4(c * max(a, vec3(0.03)) + e, 1.0);
 }`;
 
-export function denoise(renderer: THREE.WebGLRenderer, pt: THREE.Texture, alb: THREE.Texture, nrm: THREE.Texture, dist: THREE.Texture, W: number, H: number, emit: THREE.Texture, samples = 1000) {
+export function denoise(renderer: THREE.WebGLRenderer, pt: THREE.Texture, alb: THREE.Texture, nrm: THREE.Texture, dist: THREE.Texture, W: number, H: number, emit: THREE.Texture, cov: THREE.Texture, samples = 1000) {
   const mk = () => new THREE.WebGLRenderTarget(W, H, { type: THREE.FloatType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, colorSpace: THREE.LinearSRGBColorSpace });
   const A = mk(), B = mk();
   // il risultato si ingrandisce alla risoluzione dello schermo: filtro lineare
@@ -110,7 +129,7 @@ export function denoise(renderer: THREE.WebGLRenderer, pt: THREE.Texture, alb: T
   const steps = few ? [1, 2, 4, 8, 16, 32, 64] : [1, 2, 4, 8, 16];
   const sigL = few ? 4 + 8 * (1 - samples / 150) : 4;
   for (let i = 0; i < steps.length; i++) {
-    run(ATROUS, { tIn: { value: src.texture }, tNrm: { value: nrm }, tDist: { value: dist }, texel: { value: texel }, stepW: { value: steps[i] }, sigL: { value: sigL } }, dst);
+    run(ATROUS, { tIn: { value: src.texture }, tNrm: { value: nrm }, tDist: { value: dist }, tCov: { value: cov }, texel: { value: texel }, stepW: { value: steps[i] }, sigL: { value: sigL } }, dst);
     [src, dst] = [dst, src];
   }
   run(REMOD, { tIn: { value: src.texture }, tAlb: { value: alb }, tDist: { value: dist }, tEmit: { value: emit } }, dst);

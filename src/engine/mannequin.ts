@@ -182,6 +182,7 @@ export function buildMannequin(p: PersonState) {
   return root;
 }
 
+const LOW = new THREE.Vector3();
 export function applyPose(root: THREE.Group, p: PersonState) {
   const def = POSE_DEFS[p.pose];
   const joints = root.userData.joints as Record<string, THREE.Group>;
@@ -204,6 +205,15 @@ export function applyPose(root: THREE.Group, p: PersonState) {
     hips.position.set(0, def.hipsY, 0);
     body.position.set(0, 0, 0);
   }
+  // chi sta in piedi o in ginocchio tocca sempre terra: se le gambe si piegano il corpo scende (o sale)
+  if (!def.rootRot && p.pose !== 'seduto') {
+    const low = () => { root.updateMatrixWorld(true); const y0 = root.position.y; let m = Infinity; for (const j of ['ankle_l', 'ankle_r', 'knee_l', 'knee_r']) m = Math.min(m, joints[j].getWorldPosition(LOW).y - y0 - (j[0] === 'k' ? 0.03 * s : 0)); return m; };
+    const now = low(), keep = Object.keys(joints).filter((j) => /hip_|knee_|spine/.test(j)).map((j) => [joints[j], joints[j].quaternion.clone()] as const);
+    for (const [g] of keep) { const r = def.joints[g.name] || [0, 0, 0]; g.rotation.set(THREE.MathUtils.degToRad(r[0]), THREE.MathUtils.degToRad(r[1]), THREE.MathUtils.degToRad(r[2])); }
+    const ref = low();
+    for (const [g, q] of keep) g.quaternion.copy(q);
+    if (Math.abs(ref - now) > 1e-4) body.position.y = ref - now;
+  }
   for (const child of root.children) {
     // niente sedia o letto finti: la seduta è un arredo vero della scena, se c'è
     if (child.name === 'sedia' || child.name === 'letto') child.visible = false;
@@ -212,20 +222,63 @@ export function applyPose(root: THREE.Group, p: PersonState) {
   root.rotation.set(0, THREE.MathUtils.degToRad(p.rotationY), 0);
 }
 
-// Rotazione di un giunto per far puntare il segmento verso un punto (modalità manichino)
-export function aimJoint(root: THREE.Group, jointName: string, childName: string, targetWorld: THREE.Vector3): [number, number, number] {
-  const joints = root.userData.joints as Record<string, THREE.Group>;
-  const J = joints[jointName], C = joints[childName];
+// ---- modalità manichino: ogni articolazione si muove come una vera.
+// Spalle, anche, collo e busto oscillano dentro un cono; gomiti e ginocchia sono cerniere che si piegano solo dal
+// verso giusto, e il lato verso cui si piegano gira il braccio o la coscia. Il risultato dipende solo da dove sta
+// il pallino, non dalla strada fatta per arrivarci: così l'arto non si attorciglia
+const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z).normalize();
+type Cone = { rest: THREE.Vector3; mid: THREE.Vector3; max: number };
+const cone = (j: string): Cone => {
+  const x = j.endsWith('_r') ? -1 : 1;
+  if (j.startsWith('shoulder')) return { rest: V(0, -1, 0), mid: V(0.5 * x, -0.2, 0.85), max: 118 };
+  if (j.startsWith('hip')) return { rest: V(0, -1, 0), mid: V(0.12 * x, -0.75, 0.66), max: 74 };
+  return { rest: V(0, 1, 0), mid: V(0, 1, 0.12), max: j === 'spine' ? 42 : 48 };
+};
+const HINGE: Record<string, { sign: number; max: number; twist: [number, number] }> = {
+  elbow: { sign: -1, max: 142, twist: [-95, 55] }, // verso il petto molto, in fuori meno
+  knee: { sign: 1, max: 138, twist: [-35, 35] },
+};
+const DEG = THREE.MathUtils.radToDeg, RAD = THREE.MathUtils.degToRad;
+const eulerOf = (q: THREE.Quaternion): [number, number, number] => { const e = new THREE.Euler().setFromQuaternion(q); return [DEG(e.x), DEG(e.y), DEG(e.z)]; };
+const quatOf = (r?: [number, number, number]) => new THREE.Quaternion().setFromEuler(new THREE.Euler(RAD(r?.[0] || 0), RAD(r?.[1] || 0), RAD(r?.[2] || 0)));
+// passa da una direzione intermedia: il punto in cui la rotazione non è definita finisce dove l'arto non arriva
+const swing = (c: Cone, d: THREE.Vector3) => new THREE.Quaternion().setFromUnitVectors(c.mid, d).multiply(new THREE.Quaternion().setFromUnitVectors(c.rest, c.mid));
+const twistQ = (a: number) => new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), a);
+function split(j: string, q: THREE.Quaternion) {
+  const c = cone(j), d = c.rest.clone().applyQuaternion(q), t = swing(c, d).invert().multiply(q);
+  let a = 2 * Math.atan2(t.y, t.w); if (a > Math.PI) a -= 2 * Math.PI; if (a < -Math.PI) a += 2 * Math.PI;
+  return { c, d, twist: a };
+}
+/** sposta il pallino `at` verso `target`; `origin` è il giunto che ruota, com'è sulla figura. Torna i giunti cambiati */
+export function dragJoint(root: THREE.Group, cur: JointRot, jointName: string, origin: THREE.Vector3, target: THREE.Vector3): JointRot {
+  const joints = root.userData.joints as Record<string, THREE.Group>, J = joints[jointName];
   root.updateMatrixWorld(true);
-  const jp = J.getWorldPosition(new THREE.Vector3());
-  const cp = C.getWorldPosition(new THREE.Vector3());
-  const cur = cp.sub(jp).normalize();
-  const des = targetWorld.clone().sub(jp).normalize();
-  const q = new THREE.Quaternion().setFromUnitVectors(cur, des);
-  const jw = J.getWorldQuaternion(new THREE.Quaternion());
-  const pw = J.parent!.getWorldQuaternion(new THREE.Quaternion());
-  const nl = pw.invert().multiply(q).multiply(jw);
-  J.quaternion.copy(nl);
-  const e = new THREE.Euler().setFromQuaternion(nl);
-  return [THREE.MathUtils.radToDeg(e.x), THREE.MathUtils.radToDeg(e.y), THREE.MathUtils.radToDeg(e.z)];
+  const des = target.clone().sub(origin);
+  if (des.lengthSq() < 1e-5) return {};
+  des.normalize();
+  const [kind, side] = jointName.split('_'), h = HINGE[kind];
+  if (!h) {
+    des.applyQuaternion(J.parent!.getWorldQuaternion(new THREE.Quaternion()).invert());
+    const { c, twist } = split(jointName, quatOf(cur[jointName])), a = c.mid.angleTo(des), m = RAD(c.max);
+    if (a > m) { // al limite l'arto si ferma sul bordo del cono
+      const ax = new THREE.Vector3().crossVectors(c.mid, des);
+      if (ax.lengthSq() < 1e-6) return {};
+      des.copy(c.mid).applyAxisAngle(ax.normalize(), m);
+    }
+    return { [jointName]: eulerOf(swing(c, des).multiply(twistQ(twist))) };
+  }
+  const up = J.parent!.name, s = split(up, quatOf(cur[up])), x = side === 'r' ? -1 : 1;
+  // direzione voluta nella cornice del braccio senza torsione
+  const base = swing(s.c, s.d), pq = J.parent!.parent!.getWorldQuaternion(new THREE.Quaternion());
+  des.applyQuaternion(pq.multiply(base).invert());
+  const f = -h.sign, flat = Math.hypot(des.x, des.z);
+  // quasi dritto il lato non conta: resta quello di prima
+  const lo = RAD(x > 0 ? h.twist[0] : -h.twist[1]), hi = RAD(x > 0 ? h.twist[1] : -h.twist[0]), mid = (lo + hi) / 2, half = (hi - lo) / 2;
+  let want = Math.atan2(des.x * f, des.z * f) - mid; want = Math.atan2(Math.sin(want), Math.cos(want));
+  // dalla parte dove il giunto non si piega la torsione resta com'è, senza scatti da un limite all'altro
+  const k = THREE.MathUtils.smoothstep(flat, 0.12, 0.4) * (1 - THREE.MathUtils.smoothstep(Math.abs(want), Math.min(half + 0.2, 1.9), 2.4));
+  const tw = s.twist + (mid + THREE.MathUtils.clamp(want, -half, half) - s.twist) * k;
+  const fwd = des.x * Math.sin(tw) * f + des.z * Math.cos(tw) * f;
+  const bend = THREE.MathUtils.clamp(DEG(Math.atan2(fwd, -des.y)), fwd < 0 && des.y > 0 ? h.max : 0, h.max);
+  return { [up]: eulerOf(base.multiply(twistQ(tw))), [jointName]: [h.sign * Math.max(0, bend), 0, 0] };
 }

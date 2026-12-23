@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { useStore } from '../store';
 import { eng } from '../engineRef';
 import { lightColor, fixtureById } from '../engine/photometry';
-import { HANDLES, aimJoint, POSES } from '../engine/mannequin';
+import { HANDLES, dragJoint, POSES } from '../engine/mannequin';
 import { clampToRoom, clampFree } from '../actions';
 import { moveFurniture } from '../build';
 import { stopsLabel } from '../export/exports';
@@ -115,7 +115,7 @@ export default function Handles() {
           } else if (line) line.style.display = 'none';
         } else { put('aim', null); if (line) line.style.display = 'none'; }
       } else if (line) line.style.display = 'none';
-      if (s.manikin) for (const h of HANDLES) put('j' + h.at, e.jointWorld(s.manikin, h.at));
+      if (s.manikin) for (const h of HANDLES) put('j' + h.at, e.boneWorld(s.manikin, h.at));
       const mp = s.meterPin;
       if (mp) put('meter', mp.p);
     };
@@ -335,15 +335,14 @@ function JointHandle({ reg, personId, at, rotates, label }: { reg: (el: HTMLElem
       const en = eng();
       if (!en) return;
       const o = en.people.get(personId);
-      const jp = en.jointWorld(personId, at);
-      if (!o || !jp) return;
+      const jp = en.boneWorld(personId, at), og = en.boneWorld(personId, rotates);
+      if (!o || !jp || !og) return;
       const camDir = new THREE.Vector3(0, 0, -1).applyQuaternion(en.camera.quaternion);
       const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(camDir, jp);
       const p = en.rayPlane(e.clientX, e.clientY, plane);
       if (!p) return;
-      const eul = aimJoint(o.obj, rotates, at, p);
       const P = st().people.find((q) => q.id === personId);
-      if (P) st().updatePerson(personId, { joints: { ...P.joints, [rotates]: eul } });
+      if (P) st().updatePerson(personId, { joints: { ...P.joints, ...dragJoint(o.obj, P.joints, rotates, og, p) } });
     }, () => st().snapshot());
   }, [personId, at, rotates]);
   return <div ref={(n) => { (el as any).current = n; reg(n); }} className="joint" title={label} />;
