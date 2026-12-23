@@ -419,7 +419,7 @@ async function dress(look: Look, fig: Fig, tone: string, light: boolean) {
   if (!o.bot.id || gonna) want.push({ f: 'slip', color: under, pat: 'unita', rough: 0.8, slot: 'intimo' });
   if (!o.top.id && fig === 'donna') want.push({ f: 'sport', color: under, pat: 'unita', rough: 0.8, slot: 'intimo' });
   if (o.bot.id) want.push({ f: o.bot.f || o.bot.id, t: o.bot.t, col: o.bot.col, color: o.botColor, pat: o.botPat, rough: o.bot.rough || 0.85, slot: 'sotto' });
-  if (o.top.id) want.push({ f: o.top.f || o.top.id, t: o.top.t, col: o.top.col, color: o.topColor, pat: o.topPat, rough: o.top.rough || 0.85, slot: 'sopra' });
+  if (o.top.id) want.push({ f: o.top.f || o.top.id, t: o.top.tu && fig === 'donna' ? undefined : o.top.t, col: o.top.col, color: o.topColor, pat: o.topPat, rough: o.top.rough || 0.85, slot: 'sopra' });
   if (o.shoes.id) want.push({ f: o.shoes.id, t: o.shoes.t, col: o.shoes.col, color: o.shoesColor, pat: o.shoesPat, rough: 0.42, slot: 'scarpe' });
   if (look.hat) want.push({ f: 'cappello', t: 'cappello', color: '#4a4038', pat: 'melange', rough: 0.9, slot: 'cappello' });
   const [pelle, piedi, skinMap, skinNor, ...cc] = await Promise.all([loadCapo(fig, 'pelle'), loadCapo(fig, 'piedi'), texOf('pelle-c.webp'), texOf('pelle-n.webp', false), ...want.map((w) => loadCapo(fig, w.f))]) as [Capo, Capo, THREE.Texture, THREE.Texture, ...Capo[]];
@@ -436,7 +436,7 @@ async function dress(look: Look, fig: Fig, tone: string, light: boolean) {
   const at = (s: string) => want.findIndex((w) => w.slot === s), S = at('sopra'), B = at('sotto'), Z = at('scarpe');
   const idx = cc.map((c) => c.idx), H = 0.2;
   if (S >= 0 && B >= 0) {
-    if (o.top.dentro) idx[S] = trim(cc[S], idx[S], rim(cc[B], 1, 0, H).map((v) => v - 0.018), false, 0, H);
+    if (o.top.dentro || (gonna && o.top.id === 'maglietta')) idx[S] = trim(cc[S], idx[S], rim(cc[B], 1, 0, H).map((v) => v - 0.018), false, 0, H);
     else idx[B] = trim(cc[B], idx[B], rim(cc[S], -1, 0, H).map((v) => v + 0.03), true, 0, H);
   }
   if (Z >= 0 && B >= 0 && /pantaloni/.test(cc[B] ? want[B].f : '') && !/ini/.test(want[B].f)) {
