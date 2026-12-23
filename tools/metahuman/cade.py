@@ -7,7 +7,7 @@ from scipy.spatial.transform import Rotation as Ro, Slerp
 W='/tmp/work/sarto/'; unit=lambda v:v/np.maximum(np.linalg.norm(v,axis=-1,keepdims=True),1e-12)
 # vestibilità: si cuce comodo e poi la stoffa si stringe fino alla misura voluta. Quota nel pannello (0 fondo, 1 cima) e fattore di larghezza
 FIT={('donna','pantaloni'):([0,.42,.70,.85,1],[.78,.80,.93,1,1]),('uomo','pantaloni'):([0,.42,.70,.85,1],[.80,.87,.96,1,1]),('donna','maglietta'):([0,.3,.55,.75,1],[.92,.86,.93,1,1]),('uomo','maglietta'):([0,.4,.7,1],[.93,.93,.97,1])}
-STOFFA=dict(maglietta=dict(ben=3e-5,off=.0035,alza=.07),pantaloni=dict(ben=4e-6,off=.005,alza=0.),camicia=dict(ben=8e-6,off=.004,alza=.07),felpa=dict(ben=3e-6,off=.006,alza=.07),gonna=dict(ben=1e-5,off=.004,alza=0.))
+STOFFA=dict(maglietta=dict(ben=3e-5,off=.0035,alza=.07),pantaloni=dict(ben=2e-6,off=.005,alza=0.),camicia=dict(ben=8e-6,off=.004,alza=.07),felpa=dict(ben=3e-6,off=.006,alza=.07),gonna=dict(ben=1e-5,off=.004,alza=0.))
 def corpo(sex):
     b={'donna':'ada','uomo':'bruce'}[sex]; N=pickle.load(open('/tmp/work/ossa.pkl','rb'))[b]; R=json.load(open('/tmp/work/pose.json'))[sex+'-piedi']['r']; J0=np.array([N['B'][n][:3,3] for n in N['names']])
     M=np.array([np.array(R[n]).reshape(4,4).T for n in N['names']]); s=np.linalg.norm(M[0][:3,0]); M[:,:3]/=s; M[:,:3,3]-=(M[0]@np.r_[J0[0],1])[:3]-J0[0]  # bacino fermo
@@ -19,7 +19,7 @@ def corpo(sex):
     return pose,F,N,(rot,J0,J1)
 def scarpa(sex,N,pose_=None):  # la scarpa bassa, per far cadere il fondo gamba fuori dal tallone
     import gzip
-    b=gzip.decompress(open(f'/tmp/work/out/{sex}-ballerine.capo','rb').read()); hl=int.from_bytes(b[:4],'little'); h=json.loads(b[4:4+hl]); n=h['n']; q=np.frombuffer(b,'<u2',n*3,4+hl).reshape(3,n).T/65535; P=np.array(h['lo'])+q*(np.array(h['hi'])-h['lo']); at=4+hl+-(-n*6//4)*4+n*4; I=np.cumsum(np.frombuffer(b,'<i4',h['t']*3,at)).reshape(-1,3); return P,I
+    b=gzip.decompress(open(f'/tmp/work/out/{sex}-sneakers.capo','rb').read()); hl=int.from_bytes(b[:4],'little'); h=json.loads(b[4:4+hl]); n=h['n']; q=np.frombuffer(b,'<u2',n*3,4+hl).reshape(3,n).T/65535; P=np.array(h['lo'])+q*(np.array(h['hi'])-h['lo']); at=4+hl+-(-n*6//4)*4+n*4; I=np.cumsum(np.frombuffer(b,'<i4',h['t']*3,at)).reshape(-1,3); return P,I
 def normali(P,F):
     n=np.zeros_like(P); f=np.cross(P[F[:,1]]-P[F[:,0]],P[F[:,2]]-P[F[:,0]])
     for k in range(3): np.add.at(n,F[:,k],f)
@@ -52,9 +52,9 @@ def passo(X,V,w,E,L,c,Q,N,H,fr,g,dt,sub,damp,vmax):
             for d in range(3): V[i,d]=(X[i,d]-P[i,d])/dt
 def indossa(sex,capo,sotto=(),log=True,T=(90,40,60,90)):
     t0=time.time(); D=pickle.load(open(W+f'{sex}_{capo}.pkl','rb')); S=STOFFA[capo]; pose,BF,N,(rot,J0_,J1_)=corpo(sex); zc=np.mean([N['B'][k][2,3] for k in('pelvis','neck_01')])+.012
-    V0=D['V']/100+[0,S['alza'],zc]; F=D['F']; glob=D['glob']; U=D['U']/100; n=len(V0); nomi=np.array(D['nomi'])[D['lab']]; side=np.where(V0[:,2]>zc,1.,-1.)
+    mio=D.get('mio'); V0=D['V']/100+([0,0,0] if mio else [0,S['alza'],zc]); F=D['F']; glob=D['glob']; U=D['U']/100; Ut=U; U=D['Us']/100 if mio else U; n=len(V0); nomi=np.array(D['nomi'])[D['lab']]; side=np.where(V0[:,2]>zc,1.,-1.)
     pg=np.char.startswith(nomi,'pant')
-    if pg.any():  # le gambe dei pannelli seguono l'asse della gamba vera
+    if pg.any() and not mio:  # le gambe dei pannelli seguono l'asse della gamba vera
         q=lambda k,x:N['B'][k+x][:3,3]
         for x,sg in(('_l',1),('_r',-1)):
             k=np.where(pg&(np.char.endswith(nomi,x)))[0]; y=V0[k,1]; J=np.array([q('foot',x),q('calf',x),q('thigh',x)]); J=J[np.argsort(J[:,1])]; ax=np.interp(y,J[:,1],J[:,0]); ce=np.zeros(len(k)); ys=np.arange(y.min(),y.max()+.02,.02); m=[]
@@ -62,9 +62,9 @@ def indossa(sex,capo,sotto=(),log=True,T=(90,40,60,90)):
             cr=q('thigh',x)[1]-.08; b=np.clip((cr-y)/.12,0,1); V0[k,0]+=(ax-np.interp(y,ys,m))*b
     ed=lambda F:np.unique(np.sort(np.concatenate([F[:,[0,1]],F[:,[1,2]],F[:,[2,0]]]),1),axis=0); E=ed(F); L=np.linalg.norm(U[E[:,0]]-U[E[:,1]],axis=1)
     f_=np.ones(n); man=np.char.find(nomi,'sleeve')>=0
-    if (sex,capo) in FIT:
+    if (sex,capo) in FIT and not mio:
         for q in np.unique(D['lab']): k=D['lab']==q; f_[k]=.78 if man[k][0] else 1. if nomi[k][0].startswith('wb') else np.interp((U[k,1]-U[k,1].min())/np.ptp(U[k,1]),*FIT[sex,capo])
-    def corte(a,b): d_=U[a]-U[b]; g=(f_[a]+f_[b])/2; m=man[a]; return np.hypot(d_[:,0]*g,d_[:,1]*np.where(m,.93,1))
+    def corte(a,b): d_=U[a]-U[b]; g=(f_[a]+f_[b])/2; m=man[a]; return np.hypot(d_[:,0]*g,d_[:,1]*np.where(m,.93,1)) if not mio else np.hypot(d_[:,0],d_[:,1])
     # piega: vertici opposti di due facce vicine
     d={}
     for f in F.tolist():
@@ -73,13 +73,13 @@ def indossa(sex,capo,sotto=(),log=True,T=(90,40,60,90)):
     se=D['S']; L0=np.linalg.norm(V0[se[:,0]]-V0[se[:,1]],axis=1); C=np.concatenate([E,B,se]); R=np.concatenate([L,LB,L0]); co=np.concatenate([np.full(len(E),1e-8),np.full(len(B),S['ben']),np.full(len(se),1e-9)])
     o,_=colora(C,n); inv=np.argsort(o); C=C[o].astype(np.int64); R=R[o]; co=co[o]; si=inv[len(E)+len(B):]
     X=V0.copy(); Ve=np.zeros_like(X); w=np.ones(n); wb=np.char.startswith(nomi,'wb')
-    if wb.any():  # la cintura stringe poco sulla vita
+    if wb.any() and not mio:  # la cintura stringe poco sulla vita
         k=inv[:len(E)][wb[E].all(1)]; R[k]*=.985 if sex=='donna' else .96
     R0=R[inv[:len(E)+len(B)]].copy(); R2=R0*np.r_[corte(E[:,0],E[:,1])/L,corte(B[:,0],B[:,1])/LB]
     kz=np.where(side>0,1.,0.); kk=np.c_[V0,kz]; sp=cKDTree(kk).query(kk*[-1,1,1,1])[1]
     tot=sum(T); dt=1/600; sotto_=[pickle.load(open(W+f'{sex}_{c}_fatto.pkl','rb')) for c in sotto]
     ft=(N['W']*np.isin(N['J'],[k for k,z in enumerate(N['names']) if z.startswith(('foot','ball','upperarm','lowerarm','hand','thumb','index','middle','ring','pinky'))])).sum(1)>.5; ok=np.r_[~ft if pg.any() else np.ones(len(ft),bool),np.ones(sum(len(c['X1']) for c in sotto_),bool)]
-    sc=None  # il fondo gamba si ferma sopra la scarpa
+    sc=scarpa(sex,N) if mio else None  # il fondo gamba si posa sulla scarpa
     arti=(N['W']*np.isin(N['J'],[k for k,z in enumerate(N['names']) if z.startswith(('calf','thigh','upperarm','lowerarm'))])).sum(1)[:,None]
     for i in range(tot):
         a=min(1,(i+1)/(T[0]*.8)); a=a*a*(3-2*a); R[si]=L0*(1-a); z_=np.clip((i-T[0])/60,0,1); R[inv[:len(E)+len(B)]]=R0*(1-z_)+R2*z_; u=np.clip((i-T[0]-T[1])/T[2],0,1); u=u*u*(3-2*u)
@@ -89,19 +89,20 @@ def indossa(sex,capo,sotto=(),log=True,T=(90,40,60,90)):
             if sc and i>=T[0]:
                 SP=sc[0].copy(); SN=normali(SP,sc[1])
                 for x,sg in(('_l',1),('_r',-1)): k=N['names'].index('foot'+x); m=sg*sc[0][:,0]>0; Rk=rot[k](u).as_matrix(); SP[m]=(sc[0][m]-J0_[k])@Rk.T+(1-u)*J0_[k]+u*J1_[k]; SN[m]=SN[m]@Rk.T
-                ax_=np.where((SP[:,0]>0)[:,None],J0_[N['names'].index('foot_l')]*(1-u)+u*J1_[N['names'].index('foot_l')],J0_[N['names'].index('foot_r')]*(1-u)+u*J1_[N['names'].index('foot_r')]); k=(SP[:,2]<ax_[:,2]+.015)&(((SP-ax_)*[1,0,1]*SN).sum(1)>.004)&(np.abs(SN[:,1])<.6); SP,SN=SP[k],SN[k]
+                ax_=np.where((SP[:,0]>0)[:,None],J0_[N['names'].index('foot_l')]*(1-u)+u*J1_[N['names'].index('foot_l')],J0_[N['names'].index('foot_r')]*(1-u)+u*J1_[N['names'].index('foot_r')]); k=(((SP-ax_-[0,-.045,.03])*SN).sum(1)>.004)&(SP[:,1]>.0); SP,SN=SP[k],SN[k]
                 BP=np.concatenate([BP,SP]); BN=np.concatenate([BN,SN])
             tr=cKDTree(BP)
         dd,j=tr.query(X,k=4,workers=4); ww=1/(dd+.002)**2; ww/=ww.sum(1,keepdims=True); Q=(BP[j]*ww[...,None]).sum(1); Nn=unit((BN[j]*ww[...,None]).sum(1)); H=np.full(n,S['off'])
         gr=0. if i<T[0]*.85 else 9.8; passo(X,Ve,w,C,R,co,Q,Nn,H,.35 if i<T[0] else .55,gr,dt,14,.90 if i<T[0] else (.985 if i<tot-45 else .95),2.5 if i<T[0] else 4.)
         if i<T[0]+T[1]+T[2]:  # sinistra e destra si muovono insieme: il capo non scivola su una spalla
             D_=X-V0; X=X+.12*(D_[sp]*[-1,1,1]-D_)
-        if wb.any() and sex=='uomo': dy_=(V0[wb,1]-X[wb,1]-.03).mean(); X[wb,1]+=max(dy_,0); Ve[wb,1]=np.maximum(Ve[wb,1],0)  # la cintura tiene su i pantaloni
+        if mio: dy_=(V0[wb,1]-X[wb,1]).mean(); X[:,1]+=dy_*np.clip((V0[:,1]-mio['yc']+.35)/.35,0,1); Ve[wb,1]*=.5
+        elif wb.any() and sex=='uomo': dy_=(V0[wb,1]-X[wb,1]-.03).mean(); X[wb,1]+=max(dy_,0); Ve[wb,1]=np.maximum(Ve[wb,1],0)  # la cintura tiene su i pantaloni
         if i==T[0]+T[1]-1: X0=X.copy()
         if log and (i%40==39 or i==tot-1): g=np.linalg.norm(X[se[:,0]]-X[se[:,1]],axis=1); l=np.linalg.norm(X[E[:,0]]-X[E[:,1]],axis=1)/L; print(i,'s',round(time.time()-t0,1),'cucitura mm',(g.max()*1000).round(1),'stiramento',np.percentile(l,[1,50,99]).round(2),'mm/s',(np.linalg.norm(Ve,axis=1).mean()*1000).round(1),'y',X[:,1].min().round(3),X[:,1].max().round(3),flush=True)
     if log: g=np.linalg.norm(X[se[:,0]]-X[se[:,1]],axis=1)*1000; print({(a,b):round(float(g[(nomi[se[:,0]]==a)&(nomi[se[:,1]]==b)].max()),1) for a,b in set(zip(nomi[se[:,0]].tolist(),nomi[se[:,1]].tolist()))}); l=np.linalg.norm(X[E[:,0]]-X[E[:,1]],axis=1)/L; print('stiramento cinta',np.percentile(l[wb[E].all(1)],[5,50,95]).round(2) if wb.any() else '')
     def salda(X): Y=np.zeros((glob.max()+1,3)); np.add.at(Y,glob,X); return Y/np.maximum(np.bincount(glob),1)[:,None]
-    G=glob[F]; k=(G[:,0]!=G[:,1])&(G[:,1]!=G[:,2])&(G[:,2]!=G[:,0]); r=dict(X0=salda(X0),X1=salda(X),F=G[k],Fu=F[k],U=U,glob=glob,lab=D['lab'],nomi=D['nomi'],P0=pose(0),P1=pose(1),BF=BF)
+    G=glob[F]; k=(G[:,0]!=G[:,1])&(G[:,1]!=G[:,2])&(G[:,2]!=G[:,0]); r=dict(X0=salda(X0),X1=salda(X),F=G[k],Fu=F[k],U=Ut,mio=mio,glob=glob,lab=D['lab'],nomi=D['nomi'],P0=pose(0),P1=pose(1),BF=BF)
     c=r['X1'][r['F']]; fn=np.cross(c[:,1]-c[:,0],c[:,2]-c[:,0]); m=c.mean(1); _,j=cKDTree(r['P1']).query(m); 
     if ((m-r['P1'][j])*fn).sum(1).mean()<0: r['F']=r['F'][:,::-1]; r['Fu']=r['Fu'][:,::-1]
     pickle.dump(r,open(W+f'{sex}_{capo}_fatto.pkl','wb')); return r

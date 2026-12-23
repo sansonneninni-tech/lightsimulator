@@ -9,6 +9,8 @@ W='/tmp/work/sarto/'; OUT='/tmp/work/out/'; R=2048
 def disponi(r):  # pannelli affiancati in un quadrato, in metri veri
     U=r['U'].copy(); L=[]; g=.016
     for i in range(len(r['nomi'])): k=r['lab']==i; lo=U[k].min(0); U[k]-=lo; L.append((*U[k].max(0),i))
+    if r.get('mio') is not None:  # passante e bottone hanno il loro ritaglio di tela
+        import denim; ex=list(denim.EXTRA.items()); L+=[(w+.012,h+.012,1000+k) for k,(_,(w,h)) in enumerate(ex)]
     L.sort(key=lambda t:-t[1])
     for S in np.arange(.5,3,.02):
         x=y=g; h=0; pos={}; ok=True
@@ -17,7 +19,9 @@ def disponi(r):  # pannelli affiancati in un quadrato, in metri veri
             pos[i]=(x,y); x+=w+g; h=max(h,hh)
             if x>S+1e-6 or y+hh+g>S: ok=False; break
         if ok: break
-    for i,p in pos.items(): U[r['lab']==i]+=p
+    if r.get('mio') is not None: r['ex_pos']={ex[i-1000][0]:(p[0]+.006,p[1]+.006) for i,p in pos.items() if i>=1000}
+    for i,p in pos.items():
+        if i<1000: U[r['lab']==i]+=p
     return U/S,S
 def bordi(r):
     F=r['Fu']; gl=r['glob']; E=np.concatenate([F[:,[0,1]],F[:,[1,2]],F[:,[2,0]]]); k=np.sort(E,1); _,i,c=np.unique(k,axis=0,return_index=True,return_counts=True); B=E[i[c==1]]; q=np.sort(gl[B],1); _,inv,c=np.unique(q,axis=0,return_inverse=True,return_counts=True); return B,c[inv.ravel()]>1,q

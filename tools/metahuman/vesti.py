@@ -28,7 +28,7 @@ def scrivi(sex,capo,nome=None):
         for it in range(40):
             Y=np.where(isb[:,None],Mb@X/db,M@X/dg); X=X+q*.6*(Y-X)
             if it%5==4: _,j=t1.query(X); h=((X-P1[j])*BN[j]).sum(1); X=X+BN[j]*(np.maximum(.0045-h,0)*(q[:,0]>0))[:,None]
-    # la pelle non buca mai la stoffa
+    # la pelle non buca mai la stoffa (le caviglie stanno già dentro la gamba larga)
     P1=r['P1']; t1=cKDTree(P1); BN=cade.normali(P1,r['BF'])
     for _ in range(4): dd_,j=t1.query(X); h=((X-P1[j])*BN[j]).sum(1); X=X+BN[j]*(np.clip(.0042-h,0,.006)*(dd_<.02))[:,None]
     # pesi delle ossa dalla pelle nella stessa posa; maniche dal braccio, busto dal resto
@@ -49,24 +49,21 @@ def scrivi(sex,capo,nome=None):
     inn=G.unit((M@X)/dg-X); inn=inn[glob]; P2=[];U2=[];Z2=[];I2=[]; off=len(V)
     for lv,(d,s) in enumerate(((.0016,.0004),(.0024,.010))): P2.append(V[ids]-NV[ids]*d+inn[ids]*s); U2.append(U[ids]+.0); Z2.append(Z[ids])
     mp[ids]=np.arange(len(ids)); m=len(ids); a,b=e[:,0],e[:,1]; A0,B0=off+mp[a],off+mp[b]; A1,B1=A0+m,B0+m; I=np.concatenate([I,np.c_[b,a,A0],np.c_[b,A0,B0],np.c_[B0,A0,A1],np.c_[B0,A1,B1]]); V=np.concatenate([V]+P2); U=np.concatenate([U]+U2); Z=np.concatenate([Z]+Z2)
-    if capo=='pantaloni':  # il fondo gamba si muove con la caviglia vera e le sta fuori
-        if ST is None: ST=pickle.load(open(G.W+'stato.pkl','rb'))
-        fg=ST[sex]['fg']; FB=ST[sex]['FB']; Df=np.zeros((len(FB),len(nm))); ix=np.array([nm.index(z) if z in nm else -1 for z in fg['names']])
-        for q in range(fg['J'].shape[1]): jj=ix[fg['J'][:,q]]; ok=jj>=0; np.add.at(Df,(np.where(ok)[0],jj[ok]),fg['W'][ok,q])
-        Df/=np.maximum(Df.sum(1,keepdims=True),1e-9); R1=np.stack([q(1).as_matrix() for q in rot]); T=J1-np.einsum('nij,nj->ni',R1,J0); FP=np.einsum('nk,kij,nj->ni',Df,R1,FB)+Df@T; FN=G.normals(FP,fg['I'],G.weld(FB)); k=FP[:,1]>FP[:,1].min()+.055; tf=cKDTree(FP[k]); hy=V[:,1].min()
-        print('caviglia',FP[k][:,1].min().round(3),FP[k][:,1].max().round(3),'orlo',hy.round(3))
-        g=ST[sex]['g']; Dg=np.zeros((len(g['P']),len(nm))); ix=np.array([nm.index(z) if z in nm else -1 for z in g['names']])
-        for q in range(g['J'].shape[1]): jj=ix[g['J'][:,q]]; ok=jj>=0; np.add.at(Dg,(np.where(ok)[0],jj[ok]),g['W'][ok,q])
-        Dg/=np.maximum(Dg.sum(1,keepdims=True),1e-9); GP=np.einsum('nk,kij,nj->ni',Dg,R1,ST[sex]['BP'])+Dg@T; A_=np.r_[GP,FP[k]]; Dz=np.r_[Dg,Df[k]]
-        for sg in(1,-1):  # attorno alla caviglia vera, a raggiera: dove la gamba sporge la stoffa si allarga tutta insieme
-            va=np.where((V[:,0]*sg>0)&(V[:,1]<hy+.16))[0]; ba=np.where((A_[:,0]*sg>0)&(A_[:,1]<hy+.20)&(A_[:,1]>hy-.03)&(np.abs(A_[:,0])<.28))[0]; ys=np.linspace(hy-.01,hy+.17,19); na=48; cx=[];R_=[]
-            for y in ys:
-                q=A_[ba][np.abs(A_[ba][:,1]-y)<.011]; c=(q.min(0)+q.max(0))/2 if len(q)>8 else cx[-1]; cx.append(c); aq=np.arctan2(q[:,0]-c[0],q[:,2]-c[2]); rq=np.hypot(q[:,0]-c[0],q[:,2]-c[2]); gr=(np.arange(na)+.5)/na*2*np.pi-np.pi; da=np.abs((gr[:,None]-aq[None]+np.pi)%(2*np.pi)-np.pi); R_.append(np.where(da<.16,rq[None],0).max(1) if len(q)>8 else R_[-1])
-            cx=np.array(cx); R_=np.array(R_); R_=np.maximum(R_,(np.roll(R_,1,1)+np.roll(R_,-1,1))/2)
-            for _ in range(2): R_=(np.roll(R_,1,1)+2*R_+np.roll(R_,-1,1))/4
-            fy=np.clip((V[va,1]-ys[0])/(ys[1]-ys[0]),0,len(ys)-1.001); i0=fy.astype(int); t=fy-i0; c=cx[i0]*(1-t)[:,None]+cx[i0+1]*t[:,None]; dx,dz=V[va,0]-c[:,0],V[va,2]-c[:,2]; an=np.arctan2(dx,dz); fa=((an+np.pi)/(2*np.pi)*na-.5)%na; a0=fa.astype(int)%na; ta_=fa-np.floor(fa); a1=(a0+1)%na
-            gt=lambda i:R_[i,a0]*(1-ta_)+R_[i,a1]*ta_; rb=gt(i0)*(1-t)+gt(i0+1)*t+.0045; rc=np.hypot(dx,dz); m_=np.clip((hy+.16-V[va,1])/.05,0,1); rn=rc+(np.maximum(rc,rb)-rc)*m_; V[va,0]=c[:,0]+dx/np.maximum(rc,1e-6)*rn; V[va,2]=c[:,2]+dz/np.maximum(rc,1e-6)*rn; print(sex,sg,'allargato max mm',(rn-rc).max()*1000//1)
-        dd_,j=cKDTree(A_).query(V,k=6); ww=1/(dd_+.004)**2; ww/=ww.sum(1,keepdims=True); t=np.clip(1-(V[:,1]-hy)/.12,0,1)[:,None]; Z=Z*(1-t)+t*(Dz[j]*ww[...,None]).sum(1)
+    if r.get('mio') is not None:  # passanti e bottone veri, con il loro spessore
+        import denim; m_=r['mio']; wk=np.where((np.array(r['nomi'])[r['lab']]=='wb'))[0]; uv=r['U'][wk]; Wb=m_['Wb']; h=uv[:,1].max(); tu=cKDTree(uv)
+        def su_(p):  # dal piano della cintura al corpo: posizione, normale, ossa
+            d,j=tu.query(p,k=6); d=1/(d+.0015)**2; d/=d.sum(1,keepdims=True); k=wk[j]; return (V[k]*d[...,None]).sum(1),G.unit((NV[k]*d[...,None]).sum(1)),(Z[k]*d[...,None]).sum(1)
+        def pezzo(p,alt,uvp,ex,T):
+            nonlocal V,U,Z,I
+            q,nn,z=su_(p); ox,oy=r['ex_pos'][ex]; a_=q[T]; fn=np.cross(a_[:,1]-a_[:,0],a_[:,2]-a_[:,0]); T=T if (fn*nn[T[:,0]]).sum()>0 else T[:,::-1]; I=np.concatenate([I,T+len(V)]); V=np.concatenate([V,q+nn*alt[:,None]]); U=np.concatenate([U,(np.array([ox,oy])+uvp)/lato]); Z=np.concatenate([Z,z])
+        gr=lambda a,b:np.array([t for i in range(a-1) for j in range(b-1) for t in((i*b+j,i*b+j+1,i*b+j+b),(i*b+j+1,i*b+j+b+1,i*b+j+b))])
+        w,l=denim.EXTRA['passante']; tx=np.array([0,.04,.2,.5,.8,.96,1]); ty=np.linspace(0,1,12)
+        for f_ in(.105/Wb,.30,.5,.70,1-.105/Wb):
+            A_,B_=np.meshgrid(ty,tx,indexing='ij'); A_,B_=A_.ravel(),B_.ravel(); p=np.c_[f_*Wb+(B_-.5)*w*.82,A_*h]; e=np.where((B_<.02)|(B_>.98),-.0004,.0010); arc=.0022*np.sin(np.pi*A_)**.5*((B_>.02)&(B_<.98)); pezzo(p,e+arc+.0008*((B_>.02)&(B_<.98)),np.c_[B_*w,A_*l],'passante',gr(12,7))
+        nr_=20; rag=[(0,.0042),(.0030,.0041),(.0060,.0036),(.0078,.0040),(.0086,.0032),(.0088,.0005)]; w=denim.EXTRA['bottone'][0]; pp=[];al=[];uu_=[]
+        for q_,h_ in rag:
+            t=np.arange(nr_+1)/nr_*2*np.pi; c_=np.c_[np.cos(t),np.sin(t)]; pp.append(c_*q_+[.0125,h/2]); al.append(np.full(nr_+1,h_)); uu_.append(c_*q_/.0088*w/2*.96+w/2)
+        pezzo(np.concatenate(pp),np.concatenate(al),np.concatenate(uu_),'bottone',gr(len(rag),nr_+1))
     J=np.argsort(-Z,1)[:,:4]; w=np.take_along_axis(Z,J,1); w=np.where(w<.01,0,w); w/=w.sum(1,keepdims=True)
     R1=np.stack([q(1).as_matrix() for q in rot]); T=J1-np.einsum('nij,nj->ni',R1,J0); A=(R1[J]*w[...,None,None]).sum(1); t=(T[J]*w[...,None]).sum(1); P=np.linalg.solve(A,(V-t)[...,None])[...,0]
     if ST is None: ST=pickle.load(open(G.W+'stato.pkl','rb'))

@@ -186,7 +186,7 @@ def snap(P,N,g,QP,QN,band):
   d,j=cKDTree(QP).query(P); h=((QP[j]-P)*QN[j]).sum(1); lat=np.sqrt(np.maximum(d**2-h**2,0)); w=np.exp(-(lat/band)**2)*np.clip(1-(d-.05)/.03,0,1); return P+QN[j]*((h-.0006)*w)[:,None],(lat<.004)&(d<.03),w,j
 def body(sex,b):
   g=dict(SC[b]); P=g['P']; ank=max(jp(b,'foot_l')[1],0)
-  k=g['S'][:,[SEG.index('hand_l'),SEG.index('hand_r')]].sum(1)<.55; ft=(g['S'][:,[SEG.index('foot_l'),SEG.index('foot_r')]].sum(1)<.6)|((P[:,1]>jp(b,'foot_l')[1]-.055)&(np.abs(P[:,2]-jp(b,'foot_l')[2])<.085)); keep=((k&ft)[g['I']].all(1))&(P[g['I']][...,1].max(1)<jp(b,'neck_01')[1]+.05); g=compact(g,keep)
+  k=g['S'][:,[SEG.index('hand_l'),SEG.index('hand_r')]].sum(1)<.55; ft=(g['S'][:,[SEG.index('foot_l'),SEG.index('foot_r')]].sum(1)<.6)|((P[:,1]>jp(b,'foot_l')[1]-.055)&(np.abs(P[:,2]-jp(b,'foot_l')[2])<.085)); keep=((k&ft)[g['I']].all(1))&(P[g['I']][...,1].max(1)<jp(b,'neck_01')[1]+.012); g=compact(g,keep)
   # sotto l'intimo la superficie resta liscia
   P=g['P']; wid=weld(P); M,dg=adj(wid[g['I']],wid.max()+1); X=np.zeros((wid.max()+1,3)); X[wid]=P; crot=jp(b,'thigh_l')[1]; wt=(np.exp(-((X[:,1]-crot+.05)/.06)**2)*(np.abs(X[:,0])<.07))[:,None]
   for it in range(24): X=X+(((M@X)/dg-X)*.6)*wt
@@ -270,7 +270,7 @@ def finish(n,sex,c,g1,P):
   if n in('pantaloni','pantaloncini','cargo','bermuda','leggings','ciclisti','slip'): m&=np.r_[g['S'][:,[SEG.index(q+x) for q in('arm','fore','hand') for x in('_l','_r')]].sum(1),np.zeros(len(FB))]<.3  # il polso accanto alla coscia non è coperto
   if n in('pantaloni','cargo','bermuda','pantaloncini'): m[:len(BP)]|=(BP[:,1]<P[:,1].max()-.035)&(BP[:,1]>jp(b,'thigh_l')[1]-.06)&(g['S'][:,[SEG.index(q+x) for q in('arm','fore','hand') for x in('_l','_r')]].sum(1)<.3)
   if n in('pantaloni','cargo'):  # sotto il fondo gamba la caviglia sparisce appena sopra l'orlo
-    AL=np.concatenate([BP,FB]); hy=P[:,1].min()+.008; m|=(AL[:,1]>hy)&(AL[:,1]<jp(b,'calf_l')[1])
+    AL=np.concatenate([BP,FB]); hy=P[:,1].min()+.045; m|=(AL[:,1]>hy)&(AL[:,1]<jp(b,'calf_l')[1])
   if n=='sneakers': AL=np.concatenate([BP,FB]); m[:]=False; m[len(BP):]|=(FB[:,1]<FB[:,1].min()+.055)
   if n in('giacca','felpa'):  # manica e busto chiusi: sotto non resta pelle nemmeno all'ascella
     fo=np.maximum(loc(b,'fore_l',BP)[0]*(BP[:,0]>.2),loc(b,'fore_r',BP)[0]*(BP[:,0]<-.2)); m[:len(BP)]|=(BP[:,1]>P[:,1].min()+.06)&(BP[:,1]<jp(b,'neck_01')[1]-.06)&(fo<.7)&(g['S'][:,[SEG.index('hand_l'),SEG.index('hand_r')]].sum(1)<.1)
