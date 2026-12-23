@@ -1973,8 +1973,10 @@ export class Engine {
       if (!this.gtao) {
         this.gtao = new GTAOPass(this.scene, this.camera, w, h);
         this.gtao.output = GTAOPass.OUTPUT.Off;
-        this.gtao.updateGtaoMaterial({ radius: 0.4, distanceExponent: 1.5, thickness: 1.2, scale: 1, samples: 16 });
-        this.gtao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 8, rings: 3, samples: 16 });
+        // telefoni e tablet: meno campioni
+        const n = matchMedia('(pointer: coarse)').matches ? 12 : 16;
+        this.gtao.updateGtaoMaterial({ radius: 0.4, distanceExponent: 1.5, thickness: 1.2, scale: 1, samples: n });
+        this.gtao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 8, rings: n === 16 ? 3 : 2, samples: n });
       } else if (this.gtao.width !== w || this.gtao.height !== h) this.gtao.setSize(w, h);
       // fuori: vetri, foglie ritagliate, bagliori e segni dell'interfaccia
       const hide: THREE.Object3D[] = [];
