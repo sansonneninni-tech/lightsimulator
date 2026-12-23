@@ -267,9 +267,9 @@ def finish(n,sex,c,g1,P):
   # maschera della pelle nascosta e scrittura del file
   b,g,FB,BP,AP,AN,VP,VN,vl=(c[k] for k in('b','g','FB','BP','AP','AN','VP','VN','vl')); wd=weld(g1['P'])
   m=cover(P,g1['I'],wd,AP,AN)
-  if n in('pantaloni','pantaloncini','cargo','bermuda','leggings','ciclisti','slip'): m&=np.r_[g['S'][:,[SEG.index(q+x) for q in('arm','fore','hand') for x in('_l','_r')]].sum(1),np.zeros(len(FB))]<.3  # il polso accanto alla coscia non è coperto
-  if n in('pantaloni','cargo','bermuda','pantaloncini'): m[:len(BP)]|=(BP[:,1]<P[:,1].max()-.035)&(BP[:,1]>jp(b,'thigh_l')[1]-.06)&(g['S'][:,[SEG.index(q+x) for q in('arm','fore','hand') for x in('_l','_r')]].sum(1)<.3)
-  if n in('pantaloni','cargo'):  # sotto il fondo gamba la caviglia sparisce appena sopra l'orlo
+  if n in('jeans','pantaloni','pantaloncini','cargo','bermuda','leggings','ciclisti','slip'): m&=np.r_[g['S'][:,[SEG.index(q+x) for q in('arm','fore','hand') for x in('_l','_r')]].sum(1),np.zeros(len(FB))]<.3  # il polso accanto alla coscia non è coperto
+  if n in('jeans','pantaloni','cargo','bermuda','pantaloncini'): m[:len(BP)]|=(BP[:,1]<P[:,1].max()-.035)&(BP[:,1]>jp(b,'thigh_l')[1]-.06)&(g['S'][:,[SEG.index(q+x) for q in('arm','fore','hand') for x in('_l','_r')]].sum(1)<.3)
+  if n in('jeans','pantaloni','cargo'):  # sotto il fondo gamba la caviglia sparisce appena sopra l'orlo
     AL=np.concatenate([BP,FB]); hy=P[:,1].min()+.045; m|=(AL[:,1]>hy)&(AL[:,1]<jp(b,'calf_l')[1])
   if n=='sneakers': AL=np.concatenate([BP,FB]); m[:]=False; m[len(BP):]|=(FB[:,1]<FB[:,1].min()+.055)
   if n in('giacca','felpa'):  # manica e busto chiusi: sotto non resta pelle nemmeno all'ascella
@@ -291,7 +291,7 @@ if __name__=='__main__':
     OUTER=('maglietta','giacca','felpa','blazer'); L.sort(key=lambda t:t[0] in OUTER)
     for n,g1 in L:
       wd=weld(g1['P']); P=fit(g1,b,tight=TIGHT.get((sex,n),1.)) if g1['rig']!=b else g1['P'].copy()
-      if g1['rig']!=b: P=relax(g1['P'],P,g1['I'],wd,5); P=push(P,g1['I'],wd,QP,QN,.0045 if n in('pantaloni','cargo','bermuda','pantaloncini') else .003,7 if n in('giacca','felpa','cargo') else 3)
+      if g1['rig']!=b: P=relax(g1['P'],P,g1['I'],wd,5); P=push(P,g1['I'],wd,QP,QN,.0045 if n in('jeans','pantaloni','cargo','bermuda','pantaloncini') else .003,7 if n in('giacca','felpa','cargo') else 3)
       if n in OUTER:  # l'orlo sta fuori dai pantaloni
         for q in ('pantaloni','cargo'):
           p,i=prev[sex][q]; k=np.abs(p[:,0])<.3; wq=weld(p); P=push(P,g1['I'],wd,p[k],normals(p,i,wq)[k],.005)

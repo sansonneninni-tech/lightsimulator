@@ -1,5 +1,5 @@
 # cartamodello di un vero jeans a cinque tasche, disegnato sulle misure del corpo: cavallo all'altezza dell'inguine,
-# gamba dritta, forcella davanti corta e dietro lunga, cintura sagomata. uso: python3 jeans.py <donna|uomo> [capo]
+# gamba dritta, forcella davanti corta e dietro lunga, cintura sagomata. uso: python3 jeans.py <donna|uomo> [jeans|pantaloni|cargo|bermuda|pantaloncini]
 import sys,pickle,numpy as np,cade
 from scipy.spatial import ConvexHull,Delaunay
 from scipy.interpolate import PchipInterpolator as Pc
@@ -22,14 +22,17 @@ def maglia(b):  # triangoli regolari dentro un contorno fitto
     lo,hi=b.min(0),b.max(0); h=RES*.866; g=np.array([(x+(RES/2 if k%2 else 0),y) for k,y in enumerate(np.arange(lo[1],hi[1],h)) for x in np.arange(lo[0]-RES,hi[0]+RES,RES)]); pa=Path(np.r_[b,b[:1]])
     from scipy.spatial import cKDTree
     g=g[pa.contains_points(g)]; g=g[cKDTree(b).query(g)[0]>RES*.62]; V=np.r_[b,g]; T=Delaunay(V).simplices; c=V[T].mean(1); T=T[pa.contains_points(c)]; a=V[T]; ar=(a[:,1,0]-a[:,0,0])*(a[:,2,1]-a[:,0,1])-(a[:,1,1]-a[:,0,1])*(a[:,2,0]-a[:,0,0]); T=T[np.abs(ar)>1e-8]; ar=ar[np.abs(ar)>1e-8]; T[ar<0]=T[ar<0][:,::-1]; return V,T
-def disegna(sex,mis=None):
-    m={**MIS[sex],**(mis or {})}; sez,ing,N=corpo0(sex); yc=ing-.010; yt=m['top']; yw=yt-HC; c=lambda y:ConvexHull(sez(1,y)[:,[0,2]]).area
-    Ch=max(c(y) for y in np.arange(yc+.03,yw,.02))+m['agio']; Ww=c(yw)+m['vita']; Wt=c(yt)+m['vita']; ye=m['fondo']; yk=N['B']['calf_l'][1,3]+.02; yh=yc+.075
+# gli altri pantaloni: stessa costruzione, altre misure. corto: quota dell'orlo rispetto a inguine (i) o ginocchio (g)
+ALTRI=dict(jeans=dict(donna={},uomo={}),pantaloni=dict(donna=dict(agio=.050,gin=.440,orlo=.365,fondo=.056),uomo=dict(agio=.060,gin=.480,orlo=.390,fondo=.062)),cargo=dict(donna=dict(agio=.075,vita=.012,gin=.500,orlo=.420,eb=.108),uomo=dict(agio=.090,vita=.016,gin=.540,orlo=.450,eb=.118)),
+ bermuda=dict(donna=dict(agio=.050,gin=.470,orlo=.42,corto=('g',.035)),uomo=dict(agio=.070,gin=.540,orlo=.47,corto=('g',.030))),pantaloncini=dict(donna=dict(agio=.050,gin=.52,orlo=.44,corto=('i',-.085)),uomo=dict(agio=.075,gin=.56,orlo=.48,corto=('i',-.150))))
+def disegna(sex,capo='jeans'):
+    m={**MIS[sex],**ALTRI[capo][sex]}; sez,ing,N=corpo0(sex); yc=ing-.010; yt=m['top']; yw=yt-HC; c=lambda y:ConvexHull(sez(1,y)[:,[0,2]]).area
+    Ch=max(c(y) for y in np.arange(yc+.03,yw,.02))+m['agio']; Ww=c(yw)+m['vita']; Wt=c(yt)+m['vita']; yf=m['fondo']; yk=N['B']['calf_l'][1,3]+.02; ye=yf if 'corto' not in m else (yk if m['corto'][0]=='g' else yc)+m['corto'][1]; yh=yc+.075
     print(sex,'inguine',round(ing,3),'fianchi',round(Ch,3),'vita',round(Ww,3),round(Wt,3))
     def pezzo(q,ext,lato,tilt,alza,kw,ow,sp):  # x: 0 fianco, cresce verso l'interno
-        cx=(q+ext)/2+sp; xs=Pc([ye,yk,yc-.02,yh,yw],[cx-ow/2,cx-kw/2,.004,0,q-tilt-lato]); ys=np.linspace(yw,ye,160); fianco=np.c_[xs(ys),ys]
+        cx=(q+ext)/2+sp; xs=Pc([yf,yk,yc-.02,yh,yw],[cx-ow/2,cx-kw/2,.004,0,q-tilt-lato]); ys=np.linspace(yw,ye,160); fianco=np.c_[xs(ys),ys]
         x0,x1=q-tilt,q; ya=yc+.078; t=np.linspace(0,1,40); ret=np.c_[x0+(x1-x0)*t,(yw+alza)+(ya-yw-alza)*t]; a=np.linspace(0,np.pi/2,60); cur=np.c_[x1+ext*(1-np.cos(a))**.9,ya-(ya-yc)*np.sin(a)**.9]; cav=np.r_[ret,cur[1:]]
-        xi=Pc([ye,yk,yc-.09,yc-.03,yc],[cx+ow/2,cx+kw/2,(q+ext)*.55+(cx+kw/2)*.45-.012,q+ext-.018,q+ext]); ys=np.linspace(yc,ye,140); interno=np.c_[xi(ys),ys]
+        xi=Pc([yf,yk,yc-.09,yc-.03,yc],[cx+ow/2,cx+kw/2,(q+ext)*.55+(cx+kw/2)*.45-.012,q+ext-.018,q+ext]); ys=np.linspace(yc,ye,140); interno=np.c_[xi(ys),ys]
         return dict(vita=np.array([fianco[0],cav[0]]),cav=cav,interno=interno,orlo=np.array([interno[-1],fianco[-1]]),fianco=fianco)
     D=dict(f=pezzo(Ch/4-.008,m['ef'],Ww/4-.004,.010,0.,m['gin']/2-.010,m['orlo']/2-.010,0.),b=pezzo(Ch/4+.008,m['eb'],Ww/4+.004,m['tilt'],.022,m['gin']/2+.010,m['orlo']/2+.010,-.016))
     print('  interno',[round(lung(D[k]['interno']),3) for k in'fb'],'fianco',[round(lung(D[k]['fianco']),3) for k in'fb'],'coscia',round(sum(D[k]['interno'][0,0]-D[k]['fianco'][:,0].min() for k in'fb'),3),'cavallo',[round(lung(D[k]['cav']),3) for k in'fb'])
@@ -80,4 +83,4 @@ def disegna(sex,mis=None):
     print('  vertici',n,'cuciture',len(S),'cintura',round(Wb,3)); linee={p:{k:D[p][k] for k in D[p]} for p in D}
     return dict(V=V*100,U=U*100,Us=Us*100,F=F,S=S,glob=glob,lab=lab,nomi=nomi,vl={},mio=dict(yw=yw,yc=yc,yt=yt,yk=yk,ye=ye,linee=linee,Wb=Wb))
 if __name__=='__main__':
-    sex=sys.argv[1]; pickle.dump(disegna(sex),open(W+f'{sex}_pantaloni.pkl','wb'))
+    sex=sys.argv[1]; c=sys.argv[2] if len(sys.argv)>2 else 'jeans'; pickle.dump(disegna(sex,c),open(W+f'{sex}_{c}.pkl','wb'))

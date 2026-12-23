@@ -7,7 +7,8 @@ from scipy.spatial.transform import Rotation as Ro, Slerp
 W='/tmp/work/sarto/'; unit=lambda v:v/np.maximum(np.linalg.norm(v,axis=-1,keepdims=True),1e-12)
 # vestibilità: si cuce comodo e poi la stoffa si stringe fino alla misura voluta. Quota nel pannello (0 fondo, 1 cima) e fattore di larghezza
 FIT={('donna','pantaloni'):([0,.42,.70,.85,1],[.78,.80,.93,1,1]),('uomo','pantaloni'):([0,.42,.70,.85,1],[.80,.87,.96,1,1]),('donna','maglietta'):([0,.3,.55,.75,1],[.92,.86,.93,1,1]),('uomo','maglietta'):([0,.4,.7,1],[.93,.93,.97,1])}
-STOFFA=dict(maglietta=dict(ben=3e-5,off=.0035,alza=.07),pantaloni=dict(ben=2e-6,off=.005,alza=0.),camicia=dict(ben=8e-6,off=.004,alza=.07),felpa=dict(ben=3e-6,off=.006,alza=.07),gonna=dict(ben=1e-5,off=.004,alza=0.))
+STOFFA=dict(maglietta=dict(ben=3e-5,off=.0035,alza=.07),jeans=dict(ben=2e-6,off=.005,alza=0.),pantaloni=dict(ben=5e-6,off=.005,alza=0.),cargo=dict(ben=3e-6,off=.005,alza=0.),bermuda=dict(ben=2.5e-6,off=.005,alza=0.),pantaloncini=dict(ben=2.5e-6,off=.005,alza=0.),camicia=dict(ben=1.2e-5,off=.0045,alza=.07),felpa=dict(ben=2.5e-6,off=.007,alza=.07),giacca=dict(ben=1.5e-6,off=.009,alza=0.),aderente=dict(ben=3e-5,off=.003,alza=0.),canotta=dict(ben=2e-5,off=.003,alza=0.),gonna=dict(ben=1e-5,off=.004,alza=0.))
+STOFFA['camicia-corta']=STOFFA['camicia']
 def corpo(sex):
     b={'donna':'ada','uomo':'bruce'}[sex]; N=pickle.load(open('/tmp/work/ossa.pkl','rb'))[b]; R=json.load(open('/tmp/work/pose.json'))[sex+'-piedi']['r']; J0=np.array([N['B'][n][:3,3] for n in N['names']])
     M=np.array([np.array(R[n]).reshape(4,4).T for n in N['names']]); s=np.linalg.norm(M[0][:3,0]); M[:,:3]/=s; M[:,:3,3]-=(M[0]@np.r_[J0[0],1])[:3]-J0[0]  # bacino fermo
@@ -79,8 +80,14 @@ def indossa(sex,capo,sotto=(),log=True,T=(90,40,60,90)):
     kz=np.where(side>0,1.,0.); kk=np.c_[V0,kz]; sp=cKDTree(kk).query(kk*[-1,1,1,1])[1]
     tot=sum(T); dt=1/600; sotto_=[pickle.load(open(W+f'{sex}_{c}_fatto.pkl','rb')) for c in sotto]
     ft=(N['W']*np.isin(N['J'],[k for k,z in enumerate(N['names']) if z.startswith(('foot','ball','upperarm','lowerarm','hand','thumb','index','middle','ring','pinky'))])).sum(1)>.5; ok=np.r_[~ft if pg.any() else np.ones(len(ft),bool),np.ones(sum(len(c['X1']) for c in sotto_),bool)]
-    sc=scarpa(sex,N) if mio else None  # il fondo gamba si posa sulla scarpa
+    sc=scarpa(sex,N) if mio and mio['ye']<.2 else None  # il fondo gamba si posa sulla scarpa
     arti=(N['W']*np.isin(N['J'],[k for k,z in enumerate(N['names']) if z.startswith(('calf','thigh','upperarm','lowerarm'))])).sum(1)[:,None]
+    if mio:
+        su_=mio.get('tipo')=='sopra'; gam=np.where(np.char.endswith(nomi,'_l'),0,1); sot=pg&(V0[:,1]<mio['yc']-.015); tl=None; al=[(N['W']*np.isin(N['J'],[k for k,z in enumerate(N['names']) if z in(f'thigh_{x}',f'calf_{x}',f'foot_{x}',f'ball_{x}')])).sum(1)[ok[:len(N['W'])]]>.5 for x in('r','l')]
+        if su_:  # la manica sente solo il suo braccio e la spalla, il busto non sente gli avambracci
+            sot=np.ones(n,bool); gam=np.where(man,np.where(np.char.endswith(nomi,'_l'),0,1),2); pes=lambda *z:(N['W']*np.isin(N['J'],[k for k,q in enumerate(N['names']) if q in z or q[:-2] in z])).sum(1)[ok[:len(N['W'])]]; bx=N['P'][ok[:len(N['W'])],0]; dita=lambda:pes('hand','lowerarm')
+            tut=pes(*[f'{d}_0{i}' for d in('thumb','index','middle','ring','pinky') for i in(1,2,3)],'hand','lowerarm','upperarm'); cl=pes('clavicle'); al=[~((tut+cl>.35)&(bx>0)),~((tut+cl>.35)&(bx<0)),tut>.93]; pes_=pes
+    asc=np.zeros(n)
     for i in range(tot):
         a=min(1,(i+1)/(T[0]*.8)); a=a*a*(3-2*a); R[si]=L0*(1-a); z_=np.clip((i-T[0])/60,0,1); R[inv[:len(E)+len(B)]]=R0*(1-z_)+R2*z_; u=np.clip((i-T[0]-T[1])/T[2],0,1); u=u*u*(3-2*u)
         mag=0.*(1-np.clip((i-T[0])/(T[1]*.8),0,1))  # mentre si cuce gli arti sono più magri, poi riempiono il capo
@@ -92,11 +99,19 @@ def indossa(sex,capo,sotto=(),log=True,T=(90,40,60,90)):
                 ax_=np.where((SP[:,0]>0)[:,None],J0_[N['names'].index('foot_l')]*(1-u)+u*J1_[N['names'].index('foot_l')],J0_[N['names'].index('foot_r')]*(1-u)+u*J1_[N['names'].index('foot_r')]); k=(((SP-ax_-[0,-.045,.03])*SN).sum(1)>.004)&(SP[:,1]>.0); SP,SN=SP[k],SN[k]
                 BP=np.concatenate([BP,SP]); BN=np.concatenate([BN,SN])
             tr=cKDTree(BP)
-        dd,j=tr.query(X,k=4,workers=4); ww=1/(dd+.002)**2; ww/=ww.sum(1,keepdims=True); Q=(BP[j]*ww[...,None]).sum(1); Nn=unit((BN[j]*ww[...,None]).sum(1)); H=np.full(n,S['off'])
+        if mio:  # sotto il cavallo ogni gamba di stoffa sente solo la sua gamba: tra le cosce non si arriccia
+            if i in(0,T[0]) or 0<u<1 or i==T[0]+T[1]+T[2] or tl is None: tl=[(k:=np.where(~al[z][:len(BP)] if len(al[z])>=len(BP) else np.r_[~al[z],np.full(len(BP)-len(al[z]),z==2) if su_ else np.sign(BP[len(al[z]):,0])==(1 if z==0 else -1)])[0],cKDTree(BP[k])) for z in range(len(al))]
+            dd=np.zeros((n,4)); j=np.zeros((n,4),int); q_=~sot; 
+            if q_.any(): dd[q_],j[q_]=tr.query(X[q_],k=4,workers=4)
+            for z in range(len(al)): q_=sot&(gam==z); dd[q_],j_=tl[z][1].query(X[q_],k=4,workers=4); j[q_]=tl[z][0][j_]
+        else: dd,j=tr.query(X,k=4,workers=4)
+        ww=1/(dd+.002)**2; ww/=ww.sum(1,keepdims=True); Q=(BP[j]*ww[...,None]).sum(1); Nn=unit((BN[j]*ww[...,None]).sum(1)); H=np.full(n,S['off'])-asc
+        if mio and su_ and man.any() and i%3==0:  # sotto l'ascella chiusa braccio e busto si toccano: lì la stoffa può schiacciarsi
+            nb_=len(al[0]); Bp=BP[:nb_]; bra=al[2]|((pes('upperarm')>.75)); asc[:]=0; q=np.where(man)[0]; asc[q]=.016*np.clip(1.6-cKDTree(Bp[~(tut+cl>.35)]).query(X[q],workers=4)[0]/.014,0,1); q=np.where(~man)[0]; asc[q]=.016*np.clip(1.6-cKDTree(Bp[bra]).query(X[q],workers=4)[0]/.014,0,1); H=np.full(n,S['off'])-asc
         gr=0. if i<T[0]*.85 else 9.8; passo(X,Ve,w,C,R,co,Q,Nn,H,.35 if i<T[0] else .55,gr,dt,14,.90 if i<T[0] else (.985 if i<tot-45 else .95),2.5 if i<T[0] else 4.)
         if i<T[0]+T[1]+T[2]:  # sinistra e destra si muovono insieme: il capo non scivola su una spalla
-            D_=X-V0; X=X+.12*(D_[sp]*[-1,1,1]-D_)
-        if mio: dy_=(V0[wb,1]-X[wb,1]).mean(); X[:,1]+=dy_*np.clip((V0[:,1]-mio['yc']+.35)/.35,0,1); Ve[wb,1]*=.5
+            D_=X-V0; X=X+(.12*(D_[sp]*[-1,1,1]-D_)*(1-man[:,None]*bool(mio)))
+        if mio and wb.any(): dy_=(V0[wb,1]-X[wb,1]).mean(); X[:,1]+=dy_*np.clip((V0[:,1]-mio['yc']+.35)/.35,0,1); Ve[wb,1]*=.5
         elif wb.any() and sex=='uomo': dy_=(V0[wb,1]-X[wb,1]-.03).mean(); X[wb,1]+=max(dy_,0); Ve[wb,1]=np.maximum(Ve[wb,1],0)  # la cintura tiene su i pantaloni
         if i==T[0]+T[1]-1: X0=X.copy()
         if log and (i%40==39 or i==tot-1): g=np.linalg.norm(X[se[:,0]]-X[se[:,1]],axis=1); l=np.linalg.norm(X[E[:,0]]-X[E[:,1]],axis=1)/L; print(i,'s',round(time.time()-t0,1),'cucitura mm',(g.max()*1000).round(1),'stiramento',np.percentile(l,[1,50,99]).round(2),'mm/s',(np.linalg.norm(Ve,axis=1).mean()*1000).round(1),'y',X[:,1].min().round(3),X[:,1].max().round(3),flush=True)

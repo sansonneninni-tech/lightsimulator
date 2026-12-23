@@ -7,6 +7,44 @@ W='/tmp/work/sarto/'
 ST=None
 def bordo(F,n):
     E=np.concatenate([F[:,[0,1]],F[:,[1,2]],F[:,[2,0]]]); k=np.sort(E,1); u,i,c=np.unique(k,axis=0,return_index=True,return_counts=True); return E[i[c==1]]
+def colletto(capo,V,NV,Z,m,glob,P1,BN,posa,gr,mis):  # si costruisce seguendo la linea del collo cucito
+    c=m['collo']; g_=glob[c]; k=np.r_[True,g_[1:]!=g_[:-1]]; c=c[k]; Q=V[c]; z=Z[c]; s=np.r_[0,np.cumsum(np.linalg.norm(np.diff(Q,axis=0),axis=1))]; L=s[-1]; ns=97; t=np.linspace(0,1,ns); chiuso=capo=='felpa'; ap=0. if chiuso else .0025 if capo=='giacca' else .006; ss=ap+(L-2*ap)*t; ri=lambda a:np.stack([np.interp(ss,s,a[:,i]) for i in range(a.shape[1])],1); q=ri(Q); z=ri(z)
+    for _ in range(12): p=(np.roll(q,1,0)+2*q+np.roll(q,-1,0))/4; p[[0,-1]]=(p[0]+p[-1])/2 if chiuso else q[[0,-1]]; q=p
+    ce=q.mean(0); out=G.unit((q-ce)*[1,0,1]); out[:, 1]=0; tg=G.unit(np.gradient(q,axis=0)); up=np.array([0,1.,0]); up=G.unit(up-tg*(tg@up)[:,None]*.8); tp=cKDTree(P1); dcf=np.minimum(ss,L-ss)
+    if capo=='felpa': pr=[(.0036,-.006),(.0045,.003),(.0035,.014),(.0010,.0215),(-.0015,.0225),(-.0030,.019),(-.0030,.008)]
+    elif capo=='giacca': pr=[(.0050,-.010),(.0054,.006),(.0040,.030),(.0030,.046),(.0008,.0485),(-.0012,.046),(-.0020,.025),(-.0020,.004)]
+    else: pr=[(.0015,-.002),(.0015,.012),(.0010,.026),(.0022,.0315),(.0050,.0325),(.0080,.029),(.0115,.018),(.0150,.005),(.0185,-.008)]
+    pr=np.array(pr); nr=len(pr); X=[]; vv=np.r_[0,np.cumsum(np.linalg.norm(np.diff(pr,axis=0),axis=1))]; vv=vv/vv[-1]*mis[1]
+    # salendo il colletto segue il collo vero, non resta largo come lo scollo
+    pc=P1[(np.abs(P1[:,0]-ce[0])<.12)&(P1[:,1]>ce[1]-.08)&(P1[:,1]<ce[1]+.12)&(np.abs(P1[:,2]-ce[2])<.14)]
+    def raggio(p):  # raggio del collo attorno al suo asse nella direzione di ogni punto
+        rr=np.zeros(len(p)); cc=np.zeros((len(p),3))
+        for i_,x in enumerate(p):
+            l=pc[np.abs(pc[:,1]-x[1])<.007]; l=l[np.hypot(l[:,0]-ce[0],l[:,2]-ce[2])<.13] if len(l) else l
+            if len(l)<6: l=pc[np.argsort(np.abs(pc[:,1]-x[1]))[:40]]
+            c_=np.array([(l[:,0].min()+l[:,0].max())/2,x[1],(l[:,2].min()+l[:,2].max())/2]); v=x-c_; v[1]=0; v/=max(np.linalg.norm(v),1e-6); w=l-c_; w[:,1]=0; c_=np.array([ce[0],x[1],ce[2]-.004]); v=(x-c_)*[1,0,1]; v/=max(np.linalg.norm(v),1e-6); w=(l-c_)*[1,0,1]; d_=np.linalg.norm(w,axis=1); k_=(w@v)>.9*d_; rr[i_]=np.quantile(d_[k_],.9) if k_.sum()>2 else 1.; cc[i_]=c_
+        return rr,cc
+    alt=(max(b for _,b in pr)); wt=lambda b:np.clip(b/.030,0,1)**.8*.88; gio=.006 if capo.startswith('camicia') else .007 if capo=='felpa' else .010
+    def verso(x,b):
+        r_,c_=raggio(x); 
+        for _ in range(6): r_=(np.roll(r_,1)+2*r_+np.roll(r_,-1))/4
+        v=(x-c_)*[1,0,1]; l=np.linalg.norm(v,axis=1); ln=l+(np.minimum(r_+gio,l)-l)*wt(b); return x+v/l[:,None]*(ln-l)[:,None]
+    ist=[verso(q+up*max(b,0),max(b,0)) for _,b in pr]; itop=int(np.argmax(pr[:,1]))
+    for i,(a,b) in enumerate(pr):
+        x=(ist[i] if i<=itop or not capo.startswith('camicia') else ist[itop]*[1,0,1]+(q+up*b)*[0,1,0]+(ist[0]-ist[itop])*[1,0,1]*((i-itop)/(nr-1-itop))**1.3*.95)+out*a
+        if capo.startswith('camicia') and i>=5:  # le punte: più lunghe e aperte verso le spalle
+            f=(i-4)/4; pt=np.exp(-dcf/.030)*f; x=x-up*(.022*pt)[:,None]+tg*(np.sign(L/2-ss)*.010*pt)[:,None]+out*(.004*pt)[:,None]
+        X.append(x)
+    X=np.array(X); 
+    def fuori(x,h): d,j=tp.query(x); e=((x-P1[j])*BN[j]).sum(1); return x+BN[j]*np.maximum(h-e,0)[:,None]*(d<.03)[:,None]
+    base=[fuori(X[i],.0022+.0004*i) for i in range(nr)]; X=np.array(base)
+    if capo.startswith('camicia'):  # la vela appoggia sulla camicia
+        tv=cKDTree(V[:len(NV)])
+        for i in range(6,nr):
+            for _ in range(3): d,j=tv.query(X[i]); e=((X[i]-V[j])*NV[j]).sum(1); X[i]+=NV[j]*np.maximum(.0035-e,0)[:,None]*(d<.02)[:,None]
+    for _ in range(2): X[:,1:-1]=(X[:,:-2]+2*X[:,1:-1]+X[:,2:])/4
+    nn=np.repeat(out[None],nr,0).copy(); uv=np.stack([np.repeat((t*mis[0])[None],nr,0),np.repeat(vv[:,None],ns,1)],2); T_=gr(nr,ns); i=T_[:,0]//ns; me=(nr//2+1) if not capo.startswith('camicia') else 3
+    P=X.reshape(-1,3); a_=P[T_]; fn=np.cross(a_[:,1]-a_[:,0],a_[:,2]-a_[:,0]); est=T_[i<1]; seg=np.sign((np.cross(P[est[:,1]]-P[est[:,0]],P[est[:,2]]-P[est[:,0]])*out[est[:,0]%ns]).sum()); posa(P,seg*np.repeat(np.array([[0,0,0.]]),len(P),0)+nn.reshape(-1,3),np.tile(z,(nr,1)),uv.reshape(-1,2),'collo',T_)
 def scrivi(sex,capo,nome=None):
     global ST
     nome=nome or capo; r=pickle.load(open(W+f'{sex}_{capo}_fatto.pkl','rb')); X=r['X1'].copy(); F=r['F']; Fu=r['Fu']; n=len(X); glob=r['glob']; M,dg=G.adj(F,n)
@@ -36,7 +74,7 @@ def scrivi(sex,capo,nome=None):
     def vic(m): k=np.where(m)[0]; d,j=cKDTree(BP[k]).query(X,k=8); w=1/(d+.004)**2; w/=w.sum(1,keepdims=True); return (D[k[j]]*w[...,None]).sum(1)
     Z=vic(arm>.15)*sl+vic(arm<.6)*(1-sl)
     for _ in range(18): Z=.5*Z+.5*(M@Z)/dg
-    top='maglietta' in capo or 'camicia' in capo or 'felpa' in capo
+    top='maglietta' in capo or 'camicia' in capo or 'felpa' in capo or capo=='giacca'
     if top: leg=np.array([k.startswith(('thigh','calf')) for k in nm]); pz=N['B']['pelvis'][2,3]; bk=np.clip((pz+.05-X[:,2])/.07,0,1); mv=Z[:,leg].sum(1)*bk; Z[:,leg]*=(1-bk)[:,None]; Z[:,nm.index('pelvis')]+=mv
     # spessore: l'orlo gira all'interno
     Nn=G.normals(X,F,np.arange(n)); nx=n; 
@@ -49,7 +87,22 @@ def scrivi(sex,capo,nome=None):
     inn=G.unit((M@X)/dg-X); inn=inn[glob]; P2=[];U2=[];Z2=[];I2=[]; off=len(V)
     for lv,(d,s) in enumerate(((.0016,.0004),(.0024,.010))): P2.append(V[ids]-NV[ids]*d+inn[ids]*s); U2.append(U[ids]+.0); Z2.append(Z[ids])
     mp[ids]=np.arange(len(ids)); m=len(ids); a,b=e[:,0],e[:,1]; A0,B0=off+mp[a],off+mp[b]; A1,B1=A0+m,B0+m; I=np.concatenate([I,np.c_[b,a,A0],np.c_[b,A0,B0],np.c_[B0,A0,A1],np.c_[B0,A1,B1]]); V=np.concatenate([V]+P2); U=np.concatenate([U]+U2); Z=np.concatenate([Z]+Z2)
-    if r.get('mio') is not None:  # passanti e bottone veri, con il loro spessore
+    if r.get('mio') is not None and r['mio'].get('tipo')=='sopra':
+        import tela; m_=r['mio']; giunte=tela.pezzi(capo)
+        def posa(q,nn,z,uvp,ex,T):
+            nonlocal V,U,Z,I
+            a_=q[T]; fn=np.cross(a_[:,1]-a_[:,0],a_[:,2]-a_[:,0]); T=T if (fn*nn[T[:,0]]).sum()>0 else T[:,::-1]; I=np.concatenate([I,T+len(V)]); V=np.concatenate([V,q]); U=np.concatenate([U,(np.array(r['ex_pos'][ex])+uvp)/lato]); Z=np.concatenate([Z,z])
+        gr=lambda a,b:np.array([t for i in range(a-1) for j in range(b-1) for t in((i*b+j,i*b+j+1,i*b+j+b),(i*b+j+1,i*b+j+b+1,i*b+j+b))])
+        if 'collo' in giunte:  # la pelle vera del collo (viso compreso) nella posa del capo
+            if ST is None: ST=pickle.load(open(G.W+'stato.pkl','rb'))
+            c_=ST[sex]; A0=np.r_[c_['BP'],c_['VP']]; An=np.r_[c_['BN'],c_['VN']]; ny=N['B']['neck_01'][1,3]; k=(np.abs(A0[:,1]-ny)<.16)&(np.abs(A0[:,0])<.14); A0,An=A0[k],An[k]; _,j=cKDTree(N['P']).query(A0); Dk=D[j]; Rk=np.stack([q(1).as_matrix() for q in rot]); Tk=J1-np.einsum('nij,nj->ni',Rk,J0); Mk=np.einsum('nk,kij->nij',Dk,Rk); A1=np.einsum('nij,nj->ni',Mk,A0)+Dk@Tk; An=G.unit(np.einsum('nij,nj->ni',Mk,An)); ta=cKDTree(A1); vi=np.where(np.abs(V[:,1]-V[m_['collo']][:,1].mean())<.10)[0]
+            for _ in range(5): d_,j=ta.query(V[vi]); e_=((V[vi]-A1[j])*An[j]).sum(1); V[vi]+=An[j]*(np.clip(.0040-e_,0,.012)*(d_<.035))[:,None]
+            colletto(capo,V,NV,Z,m_,glob,A1,An,posa,gr,giunte['collo'])
+        if 'bottone' in giunte:
+            wk=np.where(np.array(r['nomi'])[r['lab']]=='torso_f')[0]; tu=cKDTree(r['U'][wk]); nr_=16; rag=[(0,.0030),(.0026,.0030),(.0044,.0034),(.0054,.0028),(.0056,.0004)]
+            for by in tela.bottoni(m_):
+                t=np.arange(nr_+1)/nr_*2*np.pi; c_=np.c_[np.cos(t),np.sin(t)]; pp=np.concatenate([c_*q_+[0,by] for q_,_ in rag]); al=np.repeat([h_ for _,h_ in rag],nr_+1); uu_=np.concatenate([c_*q_/.0056*.0078+.008 for q_,_ in rag]); d,j=tu.query(np.array([[0,by]]),k=4); k=wk[j[0]]; w_=1/(d[0]+.002)**2; w_/=w_.sum(); c0=(V[k]*w_[:,None]).sum(0); nn=G.unit((NV[k]*w_[:,None]).sum(0)); e2=G.unit(np.array([0,1,0])-nn*nn[1]); e1=np.cross(e2,nn); q=c0+np.outer(pp[:,0],e1)+np.outer(pp[:,1]-by,e2)+np.outer(al,nn); posa(q,np.repeat(nn[None],len(q),0),np.repeat((Z[k]*w_[:,None]).sum(0)[None],len(q),0),uu_,'bottone',gr(len(rag),nr_+1))
+    elif r.get('mio') is not None:  # passanti e bottone veri, con il loro spessore
         import denim; m_=r['mio']; wk=np.where((np.array(r['nomi'])[r['lab']]=='wb'))[0]; uv=r['U'][wk]; Wb=m_['Wb']; h=uv[:,1].max(); tu=cKDTree(uv)
         def su_(p):  # dal piano della cintura al corpo: posizione, normale, ossa
             d,j=tu.query(p,k=6); d=1/(d+.0015)**2; d/=d.sum(1,keepdims=True); k=wk[j]; return (V[k]*d[...,None]).sum(1),G.unit((NV[k]*d[...,None]).sum(1)),(Z[k]*d[...,None]).sum(1)

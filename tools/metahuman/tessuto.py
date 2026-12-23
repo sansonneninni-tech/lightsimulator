@@ -10,7 +10,7 @@ def disponi(r):  # pannelli affiancati in un quadrato, in metri veri
     U=r['U'].copy(); L=[]; g=.016
     for i in range(len(r['nomi'])): k=r['lab']==i; lo=U[k].min(0); U[k]-=lo; L.append((*U[k].max(0),i))
     if r.get('mio') is not None:  # passante e bottone hanno il loro ritaglio di tela
-        import denim; ex=list(denim.EXTRA.items()); L+=[(w+.012,h+.012,1000+k) for k,(_,(w,h)) in enumerate(ex)]
+        import denim,tela; ex=list((tela.pezzi(r['mio']['capo']) if r['mio'].get('tipo')=='sopra' else denim.EXTRA).items()); L+=[(w+.012,h+.012,1000+k) for k,(_,(w,h)) in enumerate(ex)]
     L.sort(key=lambda t:-t[1])
     for S in np.arange(.5,3,.02):
         x=y=g; h=0; pos={}; ok=True
