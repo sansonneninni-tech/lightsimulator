@@ -246,7 +246,7 @@ export function PersonCard({ id }: { id: string }) {
       {ex && (
         <div className="line num"><span title="Luce sul lato illuminato del viso, rispetto al diaframma della camera">Esposizione</span>
           {Math.abs(ex.stops) < 0.1 ? <b>giusta a f/{fmtStop(cam.fStop)}</b>
-            : <button className="chip on" title="Regola tutte le tue luci insieme, i rapporti restano" onClick={() => exposeFace(id)}>{ex.stops > 0 ? '+' : '−'}{Math.abs(ex.stops).toFixed(1).replace('.', ',')} stop · esponi a f/{fmtStop(cam.fStop)}</button>}
+            : <button className="chip on" title={`Regola tutte le tue luci insieme per esporre il viso giusto a f/${fmtStop(cam.fStop)}; i rapporti restano`} onClick={() => exposeFace(id)}>{ex.stops > 0 ? '+' : '−'}{Math.abs(ex.stops).toFixed(1).replace('.', ',')} stop · {ex.stops > 0 ? 'abbassa' : 'alza'} le luci</button>}
         </div>
       )}
       <div className="row" style={{ marginTop: 10 }}>
@@ -254,7 +254,7 @@ export function PersonCard({ id }: { id: string }) {
         <div className="chips">{SCHEMES.map((q) => <button key={q.id} className="chip" onClick={() => applyScheme(id, q.id)}>{q.name}</button>)}</div>
       </div>
       <div className="poses" style={{ marginBottom: 14 }}>
-        {POSES.map((q) => <button key={q.id} className={`pose ${P.pose === q.id ? 'on' : ''}`} onClick={() => { snap(); up({ pose: q.id as PoseId, joints: poseJoints(q.id as PoseId) }); }}><Svg d={POSE_ICONS[q.id]} vb="0 0 28 36" />{q.name}</button>)}
+        {POSES.map((q) => <button key={q.id} className={`pose ${P.pose === q.id ? 'on' : ''}`} onClick={() => { snap(); const sn = eng()?.seatSnap(P.position[0], P.position[2], q.id, 0.5); up({ pose: q.id as PoseId, joints: poseJoints(q.id as PoseId), ...(sn ? { position: sn.position, rotationY: sn.rotationY } : { position: [P.position[0], 0, P.position[2]] }) }); }}><Svg d={POSE_ICONS[q.id]} vb="0 0 28 36" />{q.name}</button>)}
       </div>
       <button className="btn primary cr-open" onClick={() => useStore.setState({ creator: id })}>Crea il personaggio…</button>
       <div className="row">

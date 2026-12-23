@@ -130,8 +130,8 @@ input.kelvin{background:linear-gradient(90deg,#ff8a1c,#ffb46b,#ffd9b0,#fff4ea,#e
 .list .it span:last-child{margin-left:auto;color:var(--t2);white-space:nowrap}
 .list .it span:nth-child(2){overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .cam{display:flex;gap:2px;align-items:center;font-weight:500;flex-wrap:wrap}
-.cam .v{padding:8px 10px;border-radius:8px;cursor:ew-resize;touch-action:none}
-.cam .v:hover{background:rgba(255,255,255,.06)}
+.cam .v{padding:7px 10px;border-radius:8px;cursor:ew-resize;touch-action:none;background:rgba(255,255,255,.05);margin:2px 0}
+.cam .v:hover{background:rgba(255,255,255,.1)}
 .cam .d{color:var(--t3)}
 .poses{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
 .pose{display:flex;flex-direction:column;align-items:center;gap:6px;padding:10px 4px;border-radius:10px;color:var(--t2);font-size:11px}

@@ -14,7 +14,7 @@ import { PersonState, buildMannequin, applyPose } from './mannequin';
 import { SunState, sunDirection, sunSky } from './sun';
 import type { PropState, CamState, SceneSnapshot } from '../store';
 import { RoomSpec, WallId, wallFrame, buildRoom, roomBounds, windowInfos, skyTexture, WindowInfoLite } from './room';
-import { FurnitureState, buildFurniture, furnitureReady, onFurnitureLoaded } from './furniture';
+import { FurnitureState, buildFurniture, furnitureReady, onFurnitureLoaded, furnitureKind } from './furniture';
 import { denoise } from './denoise';
 import { Rigs, METAL as RIG_METAL } from './rigs';
 import { loadFigure, poseFigure, figureModel } from './figure';
@@ -771,6 +771,54 @@ export class Engine {
   }
 
   furnitureObjects() { return [...this.furn.values()].map((f) => f.obj); }
+
+  // aggancio di una persona seduta o stesa a una seduta vicina (sedia, poltrona, divano, letto).
+  // Solo entro R dal posto: con due sedie vicine vince la più vicina, lontano dagli arredi resta a terra.
+  seatSnap(x: number, z: number, pose: string, R = 0.3, only?: string): { position: [number, number, number]; rotationY: number; furnitureId: string } | null {
+    if (pose !== 'seduto' && pose !== 'steso') return null;
+    let best: { position: [number, number, number]; rotationY: number; furnitureId: string } | null = null, bestD = R;
+    const up = new THREE.Vector3(0, 1, 0);
+    for (const [id, f] of this.furn) {
+      if (only && id !== only) continue;
+      const k = furnitureKind(f.state.kind);
+      const cat = k.cat || '';
+      const ok = pose === 'seduto' ? cat === 'sedute' || cat === 'divani' : cat === 'letti' || cat === 'divani';
+      if (!ok || k.flat || k.wall != null || k.onTop || k.ceiling) continue;
+      const r = THREE.MathUtils.degToRad(f.state.rotationY);
+      const right = new THREE.Vector3(Math.cos(r), 0, -Math.sin(r)), fwd = new THREE.Vector3(Math.sin(r), 0, Math.cos(r));
+      const c = new THREE.Vector3(f.state.position[0], 0, f.state.position[2]);
+      const [W, D] = k.size;
+      let target: THREE.Vector3, rotY: number, probe: THREE.Vector3;
+      if (pose === 'seduto') {
+        // lungo il divano ci sono più posti: il più vicino al punto
+        const seat = c.clone().addScaledVector(fwd, D * 0.08);
+        const half = Math.max(0, W / 2 - 0.32);
+        const u = THREE.MathUtils.clamp(new THREE.Vector3(x, 0, z).sub(seat).dot(right), -half, half);
+        probe = seat.clone().addScaledVector(right, u);
+        target = probe.clone().addScaledVector(fwd, -0.04);
+        rotY = f.state.rotationY;
+      } else if (cat === 'letti') {
+        probe = c.clone();
+        target = c.clone().addScaledVector(fwd, 0.05);
+        rotY = f.state.rotationY;
+      } else {
+        // steso sul divano: lungo il divano, testa verso il bracciolo destro
+        probe = c.clone().addScaledVector(fwd, D * 0.08);
+        target = probe.clone().addScaledVector(right, -0.28);
+        rotY = f.state.rotationY - 90;
+      }
+      const d = Math.hypot(target.x - x, target.z - z);
+      if (d >= bestD) continue;
+      // altezza vera della seduta: dall'alto verso il basso sul mobile
+      const rc = new THREE.Raycaster(new THREE.Vector3(probe.x, f.state.position[1] + Math.min(1.0, k.height + 0.05), probe.z), up.clone().negate(), 0, 2);
+      const hit = rc.intersectObject(f.obj, true)[0];
+      const top = hit ? hit.point.y : f.state.position[1] + (k.surface ?? (cat === 'letti' ? 0.55 : 0.45));
+      const y = Math.max(0, top - (pose === 'seduto' ? 0.46 : 0.45));
+      best = { position: [target.x, y, target.z], rotationY: ((rotY % 360) + 360) % 360, furnitureId: id };
+      bestD = d;
+    }
+    return best;
+  }
 
   buildBox(recon: Reconstruction, mat: THREE.MeshStandardMaterial) {
     const [x0, y0, z0] = recon.room.min, [x1, y1, z1] = recon.room.max;

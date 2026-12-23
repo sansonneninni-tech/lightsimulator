@@ -205,8 +205,8 @@ export function applyPose(root: THREE.Group, p: PersonState) {
     body.position.set(0, 0, 0);
   }
   for (const child of root.children) {
-    if (child.name === 'sedia') child.visible = def.prop === 'sedia';
-    if (child.name === 'letto') child.visible = def.prop === 'letto';
+    // niente sedia o letto finti: la seduta è un arredo vero della scena, se c'è
+    if (child.name === 'sedia' || child.name === 'letto') child.visible = false;
   }
   root.position.set(...p.position);
   root.rotation.set(0, THREE.MathUtils.degToRad(p.rotationY), 0);

@@ -90,12 +90,30 @@ export default function App() {
         const f = s.furniture.find((x) => x.id === g.sel.id)!;
         const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -g.hit.point.y);
         const ox = f.position[0] - g.hit.point.x, oz = f.position[2] - g.hit.point.z;
+        // chi è seduto o steso su questo mobile si sposta con lui
+        const riders = s.people.filter((P) => e.seatSnap(P.position[0], P.position[2], P.pose, 0.12, f.id));
+        const follow = () => {
+          for (const P of riders) {
+            const cur = useStore.getState().people.find((x) => x.id === P.id);
+            const sn = cur && e.seatSnap(cur.position[0], cur.position[2], cur.pose, 3, f.id);
+            if (sn) useStore.getState().updatePerson(P.id, { position: sn.position, rotationY: sn.rotationY });
+          }
+        };
         return {
           start: pick,
           move: (m) => {
             const p = e.rayPlane(m.clientX, m.clientY, plane);
             if (!p || p.distanceTo(e.camera.position) > 40) return;
             moveFurniture(f.id, { position: [p.x + ox, f.position[1], p.z + oz] });
+            follow();
+          },
+          // sedia o letto messi sotto una persona seduta o stesa a terra: la persona ci si appoggia
+          end: () => {
+            for (const P of useStore.getState().people) {
+              if (riders.some((r) => r.id === P.id)) continue;
+              const sn = e.seatSnap(P.position[0], P.position[2], P.pose, 0.35, f.id);
+              if (sn) useStore.getState().updatePerson(P.id, { position: sn.position, rotationY: sn.rotationY });
+            }
           },
         };
       }
@@ -109,7 +127,10 @@ export default function App() {
             const p = e.rayPlane(m.clientX, m.clientY, plane);
             if (!p || p.distanceTo(e.camera.position) > 40) return;
             const q = clampToRoom(new THREE.Vector3(p.x + ox, 0, p.z + oz), 0.3);
-            useStore.getState().updatePerson(P.id, { position: [q.x, P.position[1], q.z] });
+            // seduta o stesa: vicino a una seduta vera ci si aggancia, lontano torna a terra
+            const sn = e.seatSnap(q.x, q.z, P.pose);
+            if (sn) useStore.getState().updatePerson(P.id, { position: sn.position, rotationY: sn.rotationY });
+            else useStore.getState().updatePerson(P.id, { position: [q.x, 0, q.z], rotationY: P.rotationY });
           },
         };
       }
