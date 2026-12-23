@@ -593,6 +593,12 @@ export async function buildMetaHuman(look: Look, fig: Fig = 'donna', skin = 'chi
   const hm = (c: string, mh: string) => { const m = new THREE.MeshStandardMaterial({ color: c, vertexColors: true, roughness: 0.42, metalness: 0, side: THREE.DoubleSide }); m.userData.mh = mh; return m; };
   if (hair) add(hair, 'capelli', hm(hairHex, 'capelli'), light ? 0.34 : 1, light ? 2 : 1.2);
   add(lash, 'ciglia', hm('#1a1210', 'peli'), fig === 'donna' ? 0.75 : 0.6, 0.6);
+  // una normale nulla diventa NaN nello shader e macchia lo scatto: se capita, guarda in su
+  group.traverse((o: any) => {
+    const n = o.geometry?.attributes?.normal as THREE.BufferAttribute | undefined;
+    if (!n) return;
+    for (let i = 0; i < n.count; i++) if (!(n.getX(i) ** 2 + n.getY(i) ** 2 + n.getZ(i) ** 2 > 1e-6)) n.setXYZ(i, 0, 1, 0);
+  });
   group.updateMatrixWorld(true);
   return group;
 }

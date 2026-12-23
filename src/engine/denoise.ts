@@ -69,9 +69,10 @@ void main(){
     float wn = pow(max(0.0, dot(np, nq)), 48.0);
     float wl = exp(-abs(lp - lum(cq.rgb)) / (sigL * sqrt(vb) + 1e-5 + 0.002 * lp));
     float w = h * wz * wn * wl;
+    if (!(w > 0.0) || !(w < 1.0e6)) continue; // una guida rovinata (NaN) non deve allargarsi a riquadro nero
     sum += cq.rgb * w; wsum += w; vsum += w * w * cq.a;
   }
-  if (wsum < 1e-8) { gl_FragColor = cp; return; }
+  if (!(wsum > 1e-8)) { gl_FragColor = cp; return; }
   gl_FragColor = vec4(sum / wsum, vsum / (wsum * wsum));
 }`;
 
@@ -83,7 +84,9 @@ void main(){
   vec3 c = texture2D(tIn, vUv).rgb;
   vec3 e = texture2D(tEmit, vUv).rgb;
   if (texture2D(tDist, vUv).r > 1.0e6) { gl_FragColor = vec4(c + e, 1.0); return; }
-  gl_FragColor = vec4(c * max(texture2D(tAlb, vUv).rgb, vec3(0.03)) + e, 1.0);
+  vec3 a = texture2D(tAlb, vUv).rgb;
+  if (!(a.r + a.g + a.b >= 0.0)) a = vec3(0.4);
+  gl_FragColor = vec4(c * max(a, vec3(0.03)) + e, 1.0);
 }`;
 
 export function denoise(renderer: THREE.WebGLRenderer, pt: THREE.Texture, alb: THREE.Texture, nrm: THREE.Texture, dist: THREE.Texture, W: number, H: number, emit: THREE.Texture, samples = 1000) {
