@@ -205,13 +205,16 @@ const cardMat = (hex: string, tex: THREE.Texture, mh = 'capelli', gain = 1.9, co
   const m = new THREE.MeshStandardMaterial({ color: new THREE.Color(hex).multiplyScalar(gain), map: tex, vertexColors: true, roughness: 0.62, metalness: 0, side: THREE.DoubleSide, alphaTest: 0.3, alphaToCoverage: true });
   // ciglia e sopracciglia: pochi peli sottili, sfumati invece che ritagliati
   if (mh === 'peli') { m.transparent = true; m.alphaTest = 0.04; m.alphaToCoverage = false; m.depthWrite = false; }
+  if (mh === 'capelli') m.roughness = 0.49;
   m.userData.mh = mh; m.userData.carta = true;
   m.onBeforeCompile = (sh) => {
     // da lontano le ciocche sottili sparirebbero: l'opacità cresce con la distanza. Le due facce hanno la stessa luce
     sh.fragmentShader = sh.fragmentShader.replace('#include <alphatest_fragment>', `{ vec2 hq = vMapUv * vec2(textureSize(map, 0)); float hl = max(0., .5 * log2(max(dot(dFdx(hq), dFdx(hq)), dot(dFdy(hq), dFdy(hq))))); diffuseColor.a *= 1. + hl * ${corti ? '.0' : mh === 'peli' ? '.3' : '.55'}; }
-      #include <alphatest_fragment>`).replace('#include <normal_fragment_begin>', THREE.ShaderChunk.normal_fragment_begin.replace(/normal \*= faceDirection;/g, '')).replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\nmaterial.specularColor = diffuseColor.rgb * 0.3 + 0.008; material.specularF90 = 0.12;').replace('#include <opaque_fragment>', 'if (!gl_FrontFacing) outgoingLight *= 0.4; // l’interno della chioma resta in ombra\n#include <opaque_fragment>');
+      #include <alphatest_fragment>`).replace('#include <normal_fragment_begin>', THREE.ShaderChunk.normal_fragment_begin.replace(/normal \*= faceDirection;/g, '')).replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\nmaterial.specularColor = diffuseColor.rgb * 0.3 + 0.008; material.specularF90 = 0.12;').replace('#include <opaque_fragment>', `if (!gl_FrontFacing) outgoingLight *= ${mh === 'capelli' ? '0.62' : '0.4'}; // l’interno della chioma resta in ombra\n#include <opaque_fragment>`);
   };
-  if (corti) m.customProgramCacheKey = () => 'corti';
+  // Ogni variante ha una diversa soglia a distanza, anche se compilata
+  // dopo le sopracciglia o la barba.
+  m.customProgramCacheKey = () => 'carte-' + mh + (corti ? '-corte' : '');
   return m;
 };
 
@@ -271,7 +274,9 @@ function bodyField(look: Look, fig: Fig, bones: Map<string, THREE.Vector3>) {
   const segs: [THREE.Vector3, THREE.Vector3, number][] = [[pel, neck, 0]];
   for (const x of ['l', 'r']) { segs.push([B('upperarm_' + x), B('lowerarm_' + x), 1], [B('lowerarm_' + x), B('hand_' + x), 2], [B('thigh_' + x), B('calf_' + x), 3], [B('calf_' + x), B('foot_' + x), 4]); }
   const fat = p > 0 ? p : p * 0.42, mus = mu > 0 ? mu : mu * 0.5, mm = 1e-3;
-  const any = p || mu || look.breast || ['spalle', 'torace', 'fianchi', 'pancia', 'glutei', 'collo'].some((k) => g(k));
+  const bust = fig === 'donna' && (look.breast || g('senoQuota') || g('senoDistanza') || g('senoForma'));
+  const seat = g('gluteiQuota') || g('gluteiLarghezza');
+  const any = bust || seat || p || mu || ['spalle', 'torace', 'fianchi', 'pancia', 'glutei', 'collo'].some((k) => g(k));
   if (!any) return null;
   return (a: Float32Array | number[], i: number, out: number[]) => {
     const x = a[i], y = a[i + 1], z = a[i + 2];
@@ -290,7 +295,16 @@ function bodyField(look: Look, fig: Fig, bones: Map<string, THREE.Vector3>) {
         e = fat * mm * body * (30 * bump(t, 0.72, 0.2) + 62 * bump(t, 0.22, 0.2) + 42 * bump(t, -0.05, 0.16) + 60 * bump(t, 0.2, 0.17) * Math.max(0, front)) + fat * mm * 5 * nk;
         e += mus * mm * (20 * bump(t, 0.72, 0.12) * (0.4 + Math.max(0, front)) + 14 * bump(t, 0.72, 0.18) * Math.max(0, back) - 4 * bump(t, 0.25, 0.12) + 5 * nk);
         e += g('torace') * mm * 14 * bump(t, 0.66, 0.16) * body + g('pancia') * mm * (g('pancia') > 0 ? 34 : 10) * bump(t, 0.2, 0.16) * Math.max(0, front) + g('fianchi') * mm * 17 * bump(t, -0.05, 0.15) * side + g('glutei') * mm * 24 * bump(t, -0.1, 0.12) * Math.max(0, back) + g('collo') * mm * 8 * nk;
-        if (fig === 'donna' && look.breast) { const k = look.breast * mm * (look.breast > 0 ? 26 : 13) * bump(t, 0.62, 0.075) * Math.max(0, front) * bump(Math.abs(x), 0.075, 0.042); ez += k; ey -= k * 0.15; }
+        // Stesso campo continuo per pelle e tessuti. Il profilo sposta
+        // volume fra la parte alta e quella bassa senza muovere lo sterno.
+        if (bust && front > 0) {
+          const u = (y - 1.235) / 0.052;
+          const area = sm(front, 0.12, 0.65) * bump(Math.abs(x), 0.067, 0.047) * bump(u, 0, 1);
+          const volume = look.breast * (look.breast > 0 ? 31 : 15);
+          ex += mm * area * 13 * g('senoDistanza') * Math.tanh(x / 0.035);
+          ey += mm * area * (17 * g('senoQuota') - volume * 0.17);
+          ez += mm * area * (volume + 13 * u * g('senoForma'));
+        }
       } else if (kind === 1) e = fat * mm * 17 + mus * mm * 15 * bump(tc, 0.42, 0.3);
       else if (kind === 2) e = fat * mm * 9 * (1 - tc) + mus * mm * 8 * bump(tc, 0.25, 0.25);
       else if (kind === 3) e = fat * mm * 34 * (1 - 0.55 * tc) + mus * mm * 13 * bump(tc, 0.35, 0.3) + g('fianchi') * mm * 9 * (1 - tc);
@@ -300,6 +314,12 @@ function bodyField(look: Look, fig: Fig, bones: Map<string, THREE.Vector3>) {
     }
     const k = 1 - sm(y, neck.y + 0.04, neck.y + 0.11);
     out[0] = (out[0] / W) * k; out[1] = (out[1] / W) * k; out[2] = (out[2] / W) * k;
+    // Il gluteo attraversa il confine tra bacino e coscia.
+    if (seat && z < pel.z) {
+      const area = sm(pel.z - z, 0.025, 0.105) * bump((y - pel.y) / H, -0.09, 0.13) * bump(Math.abs(x), 0.085, 0.065);
+      out[0] += 0.019 * area * Math.tanh(x / 0.05) * g('gluteiLarghezza');
+      out[1] += 0.022 * area * g('gluteiQuota');
+    }
     if (g('spalle')) out[0] += Math.sign(x) * g('spalle') * 0.017 * sm(Math.abs(x), 0.05, sh.x) * sm(y, neck.y - 0.42, neck.y - 0.2) * k;
   };
 }
@@ -349,8 +369,8 @@ function faceWeights(look: Look, fig: Fig) {
 
 // tagli: gli id vecchi (progetti già salvati) trovano il taglio nuovo più vicino
 const OLD_HAIR: Record<string, string> = { short01: 'ciuffo', short02: 'corti', short03: 'ciuffo', short04: 'indietro', bob01: 'frangia', bob02: 'caschetto', long01: 'lunghi', ponytail01: 'coda', braid01: 'chignon', afro01: 'afro' };
-export const MH_HAIR: [string, string][] = [['', 'Rasati'], ['cortissimi', 'Cortissimi'], ['corti', 'Corti'], ['ciuffo', 'Ciuffo'], ['indietro', 'Tirati indietro'], ['medi', 'Medi'], ['caschetto', 'Caschetto'], ['frangia', 'Con frangia'], ['lunghi', 'Lunghi'], ['mossi', 'Mossi'], ['ricci', 'Ricci'], ['afro', 'Afro'], ['coda', 'Coda'], ['chignon', 'Chignon']];
-export const ONLY_WOMAN: Record<string, string> = { caschetto: 'medi', frangia: 'corti' };
+export const MH_HAIR: [string, string][] = [['', 'Rasati'], ['cortissimi', 'Cortissimi'], ['corti', 'Corti'], ['pixie', 'Pixie'], ['ciuffo', 'Ciuffo'], ['indietro', 'Tirati indietro'], ['medi', 'Medi'], ['caschetto', 'Caschetto'], ['frangia', 'Con frangia'], ['lunghi', 'Lunghi'], ['mossi', 'Mossi'], ['ricci', 'Ricci'], ['afro', 'Afro'], ['coda', 'Coda'], ['chignon', 'Chignon']];
+export const ONLY_WOMAN: Record<string, string> = { pixie: 'corti', caschetto: 'medi', frangia: 'corti' };
 const FILE_TAGLIO: Record<string, string> = { corti: 'casual', ciuffo: 'ciuffo2' };
 export const hairOf = (look: Look, fig: Fig) => { const h = OLD_HAIR[look.hair] ?? look.hair; return fig === 'uomo' && ONLY_WOMAN[h] ? ONLY_WOMAN[h] : h; };
 const BROW: Record<string, number> = { eyebrow001: 1, eyebrow002: 1.35, eyebrow003: 1, eyebrow006: 0.6, eyebrow009: 1.5, eyebrow010: 0.95, eyebrow011: 0.45, eyebrow012: 0.7 };
@@ -456,8 +476,9 @@ async function dress(look: Look, fig: Fig, tone: string, light: boolean) {
   const under = { nero: '#19191b', bianco: '#ebe8e2', carne: carne() }[look.under || ''] || (tone === 'scura' ? '#ebe8e2' : '#2a2a2e');
   const want: { f: string; t?: string; col?: boolean; color: string; pat: any; rough: number; slot: string }[] = [];
   const gonna = /gonna/.test(o.bot.id);
-  if (!o.bot.id || gonna) want.push({ f: 'slip', color: under, pat: 'unita', rough: 0.8, slot: 'intimo' });
-  if (!o.top.id && fig === 'donna') want.push({ f: 'sport', color: under, pat: 'unita', rough: 0.8, slot: 'intimo' });
+  const sculpture = look.under === 'scultura' && !o.top.id && !o.bot.id;
+  if (!sculpture && (!o.bot.id || gonna)) want.push({ f: 'slip', color: under, pat: 'unita', rough: 0.8, slot: 'intimo' });
+  if (!sculpture && !o.top.id && fig === 'donna') want.push({ f: 'sport', color: under, pat: 'unita', rough: 0.8, slot: 'intimo' });
   if (o.bot.id) want.push({ f: o.bot.f || o.bot.id, t: CUCITI.has(`${fig}-${o.bot.f || o.bot.id}`) ? `${fig}-${o.bot.id}` : o.bot.t, col: o.bot.col, color: o.botColor, pat: o.botPat, rough: o.bot.rough || 0.85, slot: 'sotto' });
   // sotto la giacca elegante c'è una camicia vera, di cui si vedono il colletto e il davanti
   if (o.top.id === 'blazer') want.push({ f: 'camicia', t: `${fig}-camicia`, col: true, color: '#eceae6', pat: 'unita', rough: 0.8, slot: 'camicia' });
@@ -519,7 +540,7 @@ async function dress(look: Look, fig: Fig, tone: string, light: boolean) {
   // anche la maglia del viso scende fin sul petto: sotto gli abiti si toglie
   const n1 = n0 + Math.ceil(piedi.n / 8), masks = cc.filter((_, k) => want[k].slot !== 'cappello').map((c) => c.mask);
   const chest = (i: number) => i >= 0 && masks.some((m) => m[n1 + (i >> 3)] & (1 << (i & 7)));
-  return { out, chest };
+  return { out, chest, sculpture };
 }
 
 const SOCK = new THREE.MeshStandardMaterial({ color: '#1d1e22', roughness: 0.95, metalness: 0, side: THREE.DoubleSide, name: 'calzino' });
@@ -630,6 +651,24 @@ function brim(p: Float32Array): Falda {
   return { x, z, at: (a) => { const u = ((a / (2 * Math.PI) + 1) % 1) * B - 0.5, i = Math.floor(u), f = u - i, q = (i + B) % B, w = (i + 1) % B; return [R[q] * (1 - f) + R[w] * f, Y[q] * (1 - f) + Y[w] * f]; } };
 }
 
+// Bassorilievo nel riferimento della maglia adulta, prima delle pose.
+// Nessun pezzo sovrapposto: i punti conservano i pesi originali.
+function sculptBody(rest: Float32Array, p: Float32Array) {
+  for (let i = 0; i < p.length; i += 3) {
+    const x = Math.abs(rest[i]), y = rest[i + 1], z = rest[i + 2];
+    if (z > 0.065 && y > 1.19 && y < 1.28) {
+      const r = Math.hypot(x - 0.061, y - 1.234);
+      p[i + 2] += 0.0015 * bump(r, 0, 0.014) + 0.004 * bump(r, 0, 0.004);
+    }
+    if (x < 0.035 && y > 0.79 && y < 0.90 && z > 0) {
+      const fade = sm(z, 0, 0.018) * bump(y, 0.831, 0.018);
+      const relief = fade * (0.004 * bump(x, 0.008, 0.006) - 0.0015 * bump(x, 0, 0.003));
+      p[i + 1] -= relief * 0.6;
+      p[i + 2] += relief * 0.8;
+    }
+  }
+}
+
 // costruisce il personaggio a riposo: pronto per prepare() di figure.ts con MH_MAP
 export async function buildMetaHuman(look: Look, fig: Fig = 'donna', skin = 'chiara', q: Quality = getQuality()): Promise<THREE.Group> {
   const style = hairOf(look, fig), light = q === 'light', size = light ? 1024 : 2048;
@@ -691,7 +730,19 @@ export async function buildMetaHuman(look: Look, fig: Fig = 'donna', skin = 'chi
       (m as any).attenuationDistance = SKIN_MARK;
       if (look.skinLight) m.color.multiplyScalar(look.skinLight >= 0 ? 1 + look.skinLight * 0.35 : 1 + look.skinLight * 0.45);
       if (k === 'corpo') o.name = 'mani';
-    } else if (k === 'occhio') { m.map = tEye; m.color.set('#ffffff'); m.roughness = 0.08; }
+    } else if (k === 'occhio') {
+      // Ombra morbida della palpebra superiore sulla sclera. Rimane
+      // solidale con l'occhio nelle pose, anche nello scatto.
+      const shade = new Float32Array(pos.count * 3);
+      for (let i = 0; i < pos.count; i++) {
+        const y = pos.getY(i) - face.eye[1];
+        const v = 0.94 - 0.35 * sm(y, 0.0005, 0.006);
+        shade.fill(v, i * 3, i * 3 + 3);
+      }
+      o.geometry.setAttribute('color', new THREE.BufferAttribute(shade, 3));
+      m.vertexColors = true;
+      m.map = tEye; m.color.set('#fffaf7'); m.roughness = 0.15;
+    }
     o.material = m;
     if (o.morphTargetDictionary && o.morphTargetInfluences) {
       o.morphTargetInfluences.fill(0);
@@ -709,6 +760,7 @@ export async function buildMetaHuman(look: Look, fig: Fig = 'donna', skin = 'chi
     const g = new THREE.BufferGeometry(), p = c.pos.slice(), hat = mat.name === 'cappello';
     if (hat) c.near.fill(-1);
     move(p, c.near);
+    if (wear.sculpture && fig === 'donna' && file === 'pelle') sculptBody(c.pos, p);
     g.setAttribute('position', new THREE.BufferAttribute(p, 3));
     g.setAttribute('normal', new THREE.BufferAttribute(c.nor.slice(), 3));
     g.setAttribute('uv', new THREE.BufferAttribute(c.uv, 2));
@@ -743,8 +795,8 @@ export async function buildMetaHuman(look: Look, fig: Fig = 'donna', skin = 'chi
     let min = Infinity; for (let i = 0; i < p.count; i++) min = Math.min(min, p.getY(i)); if (min > hi) return null;
     const ji = new Uint16Array(p.count * 4), jw = new Float32Array(p.count * 4);
     for (let i = 0; i < p.count; i++) {
-      const t = sm(p.getY(i), lo, hi) * 2; // 2 testa, 1 collo, 0 busto
-      const a = Math.max(0, t - 1), c = Math.max(0, 1 - t); ji.set([0, 1, 2, 0], i * 4); jw.set([a, 1 - a - c, c, 0], i * 4);
+      const t = sm(p.getY(i), lo, hi);
+      const a = t * t, c = (1 - t) ** 2; ji.set([0, 1, 2, 0], i * 4); jw.set([a, 1 - a - c, c, 0], i * 4);
     }
     g.setAttribute('skinIndex', new THREE.BufferAttribute(ji, 4)); g.setAttribute('skinWeight', new THREE.BufferAttribute(jw, 4));
     const b = ['head', 'neck_01', 'spine_04'].map(boneOf); return new THREE.Skeleton(b, b.map((q) => q.matrixWorld.clone().invert()));
@@ -790,6 +842,12 @@ export async function buildMetaHuman(look: Look, fig: Fig = 'donna', skin = 'chi
     const [a, b] = hairs, len = Math.max(0, (beard - 0.3) / 0.7), fit = Math.min(1, 0.35 + beard * 1.6);
     const p = a.p.map((v, i) => v + (b.p[i] - v) * len), tris = Math.floor(a.i.length / 72 * fit) * 72;
     await addCards({ ...a, p, i: a.i.subarray(0, tris), near: undefined }, 'barba', hairHex, 1.5, true);
+  }
+  if (wear.sculpture) {
+    const clay = new THREE.MeshStandardMaterial({ color: '#bc7652', roughness: 0.89 });
+    group.traverse((o) => {
+      if (o instanceof THREE.Mesh && !o.material.userData.carta && o.material.userData.mh !== 'abito') o.material = clay;
+    });
   }
   // una normale nulla diventa NaN nello shader e macchia lo scatto: se capita, guarda in su
   group.traverse((o: any) => {

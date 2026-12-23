@@ -25,13 +25,32 @@ function rotateWorld(b: THREE.Object3D, q: THREE.Quaternion) {
 // ossa senza un giunto proprio: si dividono la piega, così schiena e collo si curvano invece di spezzarsi
 // e la clavicola sale quando si alza il braccio
 const FLEX = ['spine_01', 'spine_02', 'spine_03', 'spine_05', 'neck_01', 'neck_02', 'clavicle_l', 'clavicle_r'];
-const CURVE: Record<string, [string, string, number]> = { spine_01: ['hips', 'spine', 0.4], spine_02: ['hips', 'spine', 0.72], spine_03: ['spine', 'chest', 0.35], neck_01: ['chest', 'neck', 0.55], neck_02: ['neck', 'head', 0.35] };
+const CURVE: Record<string, [string, string, number]> = { spine_01: ['hips', 'spine', 0.26], spine_02: ['hips', 'spine', 0.55], spine_03: ['hips', 'spine', 0.81], neck_01: ['chest', 'neck', 0.55], neck_02: ['neck', 'head', 0.35] };
 /** gradi di cui scendono le clavicole a braccia lungo i fianchi */
 const DROP = 11;
 const DOWN = new THREE.Vector3(0, -1, 0), OZ = new THREE.Vector3(0, 0, 1), OY = new THREE.Vector3(0, 1, 0);
-function between(name: string, joints: Record<string, THREE.Group>, out: THREE.Quaternion) {
+// Orientamento assoluto: le cosce conservano la loro direzione mentre il
+// bacino accompagna la flessione. Da seduti le anche sono già piegate.
+function pelvis(joints: Record<string, THREE.Group>) {
+  const out = new THREE.Quaternion();
+  joints.hips.getWorldQuaternion(out);
+  const forward = (j: string) => {
+    const d = OY.clone().applyQuaternion(joints[j].quaternion);
+    return THREE.MathUtils.radToDeg(Math.atan2(d.z, d.y));
+  };
+  const bend = forward('spine');
+  const hip = Math.max(0, -forward('hip_l'), -forward('hip_r'));
+  const tilt = Math.min(Math.max(0, 130 - hip), Math.max(0, bend - 12) * 0.6);
+  return out.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), THREE.MathUtils.degToRad(tilt)));
+}
+
+function between(name: string, joints: Record<string, THREE.Group>, hips: THREE.Quaternion, out: THREE.Quaternion) {
   const c = CURVE[name];
-  if (c) { joints[c[0]].getWorldQuaternion(out); return out.slerp(joints[c[1]].getWorldQuaternion(new THREE.Quaternion()), c[2]); }
+  if (c) {
+    if (c[0] === 'hips') out.copy(hips);
+    else joints[c[0]].getWorldQuaternion(out);
+    return out.slerp(joints[c[1]].getWorldQuaternion(new THREE.Quaternion()), c[2]);
+  }
   const s = name.slice(-1), x = s === 'l' ? 1 : -1, d = DOWN.clone().applyQuaternion(joints['shoulder_' + s].quaternion);
   const lift = THREE.MathUtils.radToDeg(d.angleTo(DOWN));
   // a braccia giù la clavicola scende, a braccia alte sale
@@ -124,7 +143,7 @@ export function poseFigure(root: THREE.Group, p: P & { height: number; pose?: st
   fig.position.set(0, 0, 0);
   root.updateMatrixWorld(true);
   // ossa dall'alto verso il basso: ognuno prende l'orientamento del giunto del manichino
-  const wq = new THREE.Quaternion();
+  const wq = new THREE.Quaternion(), hips = pelvis(joints);
   const order: string[] = [];
   fig.traverse((o: any) => { if (o.isBone) order.push(o.name); });
   const byBone = new Map<string, string>();
@@ -133,11 +152,11 @@ export function poseFigure(root: THREE.Group, p: P & { height: number; pose?: st
     const b = fig.getObjectByName(name)!;
     const j = byBone.get(name), fx = (CURVE[name] || name.startsWith('clavicle')) && template.bones.get(name);
     if (fx) {
-      between(name, joints, wq).multiply(fx);
+      between(name, joints, hips, wq).multiply(fx);
       b.parent!.getWorldQuaternion(q1);
       b.quaternion.copy(q1.invert().multiply(wq));
     } else if (j) {
-      joints[j].getWorldQuaternion(wq);
+      if (j === 'hips') wq.copy(hips); else joints[j].getWorldQuaternion(wq);
       wq.multiply(template.rest.get(j)!);
       b.parent!.getWorldQuaternion(q1);
       b.quaternion.copy(q1.invert().multiply(wq));
