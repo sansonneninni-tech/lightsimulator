@@ -9,6 +9,7 @@ export interface Look {
   weight: number;   // 0..1 (0,5 nella media)
   breast: number;   // -1..1 (solo donna)
   race: [number, number, number]; // tratti africani, asiatici, europei (somma 1)
+  face?: string;    // volto di partenza (FACES in metahuman.ts), '' = classico
   form: string;     // forma del viso ('' = libera)
   s: Record<string, number>; // cursori del viso e del corpo, -1..1
   hair: string;     // '' = rasato

@@ -22,9 +22,12 @@ if sex=='donna':
 else:
   a=rd(W+'tbruce/MI_Face_Skin_Baked_LOD0_SKM_Bruce_FaceMesh_BaseColor.png'); body=rd(W+'tbruce/MI_Body_Baked_SKM_Bruce_BodyMesh_BaseColor.png')
   # via l'ombra grigia di barba e capelli rasati: tornano come maschere scelte dall'utente
-  yy,xx=np.mgrid[0:1024,0:1024]; lo=bl(a,16); ref=np.median(a[420:480,330:400].reshape(-1,3),0); face=np.clip(1.5*(1-np.hypot((xx-512)/300,(yy-420)/330)),0,1)[...,None]
-  chroma=lo[...,0]/lo[...,2]; gray=np.clip((np.median(chroma[420:480,330:400])-chroma)/.35,0,1); lips=np.clip(1.6*(1-np.hypot((xx-512)/110,(yy-608)/48)),0,1); no=np.clip(1.6*(1-np.hypot((xx-512)/75,(yy-505)/40)),0,1); ears=np.maximum(np.clip(1.6*(1-np.hypot((xx-145)/70,(yy-490)/115)),0,1),np.clip(1.6*(1-np.hypot((xx-880)/70,(yy-490)/115)),0,1))
-  g=bl(np.clip(gray,0,1)*(1-np.maximum(np.maximum(lips,no),ears)),8)[...,None]*.92; clean=a*(1-g)+(ref*np.array([.97,.97,.98])*np.clip(a/lo,.75,1.3))*g; src={'chiara':clean}
+  yy,xx=np.mgrid[0:1024,0:1024]; dx=np.clip(np.abs(xx-512)/93,0,1)
+  # le labbra hanno un bordo netto: fuori da lì il colore di fondo si legge senza il loro rosso
+  lens=43*(1-dx**2)**.8; lips=bl(np.clip((lens-np.abs(yy-597))/3+.5,0,1)*(dx<1),1.5); wl=(1-lips)[...,None]; lo=bl(a*wl,12)/np.maximum(bl(np.repeat(wl,3,2),12),.02); lo=np.where(wl<.05,bl(a,12),lo)
+  ref=np.median(a[420:480,330:400].reshape(-1,3),0); face=np.clip(1.5*(1-np.hypot((xx-512)/300,(yy-420)/330)),0,1)[...,None]
+  chroma=lo[...,0]/lo[...,2]; gray=np.clip((np.median(chroma[420:480,330:400])-chroma)/.22,0,1); no=np.clip(1.6*(1-np.hypot((xx-512)/82,(yy-492)/38)),0,1); ears=np.maximum(np.clip(1.6*(1-np.hypot((xx-145)/70,(yy-490)/115)),0,1),np.clip(1.6*(1-np.hypot((xx-880)/70,(yy-490)/115)),0,1))
+  g=(bl(np.clip(gray,0,1)*(1-np.maximum(no,ears)),5)*(1-lips))[...,None]*.95; clean=a*(1-g)+(ref*np.array([.98,.97,.98])*np.clip(a/lo,.75,1.3))*g; src={'chiara':clean}
 def tone(c,t,k=(.62,.66,.7)):
   lo=bl(c,3)+1; m=np.median(c[400:480,300:400].reshape(-1,3),0); q=(c+1)/m; q=q**np.array(k); return np.clip(np.array(t)*q,0,255)
 S={}
@@ -52,7 +55,7 @@ for sg in (1,-1):
 Gs=np.asarray(G.resize((S2,S2//4),Image.LANCZOS)).astype(np.float32)/255; Gf=np.zeros((S2,S2),np.float32); Gf[y0//2:y0//2+S2//4]=Gs; soft=bl(Gf,7); Gf=np.clip(Gf*.92+soft*.35,0,1)
 # barba: zona naturale (baffi, mento, guance basse) fatta di punti
 mo=json.loads(__import__('gzip').decompress(open(OUT+sex+'.viso','rb').read())[4:].split(b'}')[0]+b'}')['mouth']; Y=P[:,1]-mo[1]; X=np.abs(P[:,0]); low=np.interp(X,[0,.02,.04,.055,.075],[.017,.016,.004,.018,.052]); bz=np.clip((low-Y)/.010,0,1)*np.clip((P[:,1]-(mo[1]-.075))/.02,0,1)*np.clip((P[:,2]-(eyeC[2]-.125))/.02,0,1); 
-Bz=bl(np.asarray(Image.fromarray(paint(bz)).resize((S2,S2))),12); LL=np.clip(1.6*(1-np.hypot((np.mgrid[0:S2,0:S2][1]-1024)/200,(np.mgrid[0:S2,0:S2][0]-(1190 if sex=='donna' else 1216))/76)),0,1); Bz*=1-bl(LL.astype(np.float32),5)
+Bz=bl(np.asarray(Image.fromarray(paint(bz)).resize((S2,S2))),12); yL,xL=np.mgrid[0:S2,0:S2]; LL=np.clip(1.6*(1-np.hypot((xL-1024)/200,(yL-1190)/76)),0,1) if sex=='donna' else np.clip((88*(1-np.clip(np.abs(xL-1024)/190,0,1)**2)**.8-np.abs(yL-1194))/6+.3,0,1)*(np.abs(xL-1024)<190); Bz*=1-bl(LL.astype(np.float32),5)
 dots=(rng.random((S2,S2))>.80).astype(np.float32); dots=np.clip(bl(dots,.7)*2.3,0,1); B=np.clip(Bz*(.35+.75*dots),0,1)
 Image.fromarray((np.stack([np.clip(R,0,1),Gf,B],2)*255).astype(np.uint8)).save(OUT+f'{sex}-maschera.webp',quality=92)
 # --- rughe: altezza disegnata, poi normali

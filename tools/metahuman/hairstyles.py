@@ -106,11 +106,40 @@ def lashes():
   rng=np.random.default_rng(5); LA=(np.fromfile(W+f'{base}-6-pos.bin',np.float32)+np.fromfile(w+'-6-d.bin',np.float32)).reshape(-1,3).astype(float); dl,_=cKDTree(P).query(LA); R=LA[dl<.0009]; QQ=[];OO=[]; st=7
   for sg in (1,-1):
     E=R[np.sign(R[:,0])==sg]; cx_=(E[:,0].min()+E[:,0].max())/2; hw=np.ptp(E[:,0])/2; my=np.median(E[:,1])
-    for up,n_ in ((1,150 if sex=='donna' else 115),(-1,60)):
-      B=E[(E[:,1]-my)*up>.0004]; X=B[rng.integers(0,len(B),n_)]+rng.normal(size=(n_,3))*np.array([.0005,.0001,.0002]); lat=(X[:,0]-cx_)/hw; d=unit(np.c_[lat*.6,np.full(n_,-.10 if up>0 else -.42),np.ones(n_)]+rng.normal(size=(n_,3))*.07); ln=((.0098 if sex=='donna' else .0072) if up>0 else .0042)*(1-.35*np.abs(lat-.3*sg))*rng.uniform(.72,1.08,n_); c=X.copy(); q=[c.copy()]
+    for up,n_ in ((1,190 if sex=='donna' else 130),(-1,80 if sex=='donna' else 60)):
+      # radici a passo regolare lungo il bordo, non a caso: così non si formano ciuffi
+      B=E[(E[:,1]-my)*up>.0004]; B=B[np.argsort(B[:,0])]; at=(np.arange(n_)+rng.uniform(.15,.85,n_))/n_; at=.04+.92*at; g=np.linspace(B[0,0],B[-1,0],26); mid=(g[1:]+g[:-1])/2; kn=np.array([B[np.argsort(np.abs(B[:,0]-m))[:6]].mean(0) for m in mid]); xs=B[0,0]+at*(B[-1,0]-B[0,0]); X=np.stack([xs]+[np.interp(xs,mid,kn[:,k]) for k in (1,2)],1)
+      X=B[cKDTree(B).query(X)[1]]*.35+X*.65+rng.normal(size=(n_,3))*np.array([.0001,.00008,.0002]); lat=(X[:,0]-cx_)/hw; d=unit(np.c_[lat*.62,np.full(n_,-.10 if up>0 else -.42),np.ones(n_)]+rng.normal(size=(n_,3))*.045); ln=((.0098 if sex=='donna' else .0070) if up>0 else .0040)*(1-.45*np.clip(np.abs(lat-.25*sg),0,1)**1.5)*rng.uniform(.75,1.05,n_); c=X.copy(); q=[c.copy()]
       for s in range(st): d=unit(d+[0,(.30 if up>0 else .02),-.03]); c=c+d*ln[:,None]/st; q.append(c.copy())
       QQ.append(np.stack(q,1)); OO.append(np.tile(unit(np.array([0,.75*up,.65])),(n_,st+1,1)))
-  Q=np.concatenate(QQ); O=np.concatenate(OO); save('ciglia',Q,O,np.full(len(Q),.15),np.full(len(Q),.00011)); print('ciglia',len(Q))
+  Q=np.concatenate(QQ); O=np.concatenate(OO); save('ciglia',Q,O,np.full(len(Q),.15),np.full(len(Q),.00008)); print('ciglia',len(Q))
+def beard():
+  # barba e baffi pelo per pelo: più lunga sul mento, corta sulle guance, i baffi scendono di lato verso gli angoli della bocca.
+  # la lunghezza è quella massima: l'app la accorcia con il cursore
+  from PIL import Image
+  import gzip
+  rng=np.random.default_rng(11); hd=json.loads(gzip.decompress(open(f'{W}out/{sex}.viso','rb').read())[4:].split(b'}')[0]+b'}'); mo=hd['mouth']; UV=np.fromfile(W+f'{base}-0-uv.bin',np.float32).reshape(-1,2)
+  M=np.asarray(Image.open(f'{W}out/{sex}-maschera.webp').convert('RGB').resize((512,512),Image.BOX)).astype(float)[...,2]/255
+  c=P[I].mean(1); ar=np.linalg.norm(np.cross(P[I[:,1]]-P[I[:,0]],P[I[:,2]]-P[I[:,0]]),axis=1); ok=(c[:,1]<mo[1]+.06)&(c[:,1]>mo[1]-.09)&(c[:,2]>eyez-.14); T_=I[ok]; ar=ar[ok]
+  t=T_[rng.choice(len(T_),300000,p=ar/ar.sum())]; a=rng.random((len(t),2)); f=a.sum(1)>1; a[f]=1-a[f]; b=np.c_[1-a.sum(1),a][...,None]; X=(P[t]*b).sum(1); n=unit((nn[t]*b).sum(1)); q=(UV[t]*b).sum(1); ix=np.clip((q*512).astype(int),0,511)
+  x,y=np.abs(X[:,0]),X[:,1]-mo[1]
+  lt=np.interp(x,[0,.005,.011,.021,.030,.036],[.0128,.0143,.0145,.0128,.0095,.0045]); lb=np.interp(x,[0,.012,.022,.030,.036],[-.0165,-.0165,-.0135,-.009,-.0045]); lip=np.clip(np.minimum(lt-y,y-lb)/.0012+1,0,1)*(x<.036)
+  mous=np.clip((y-lt)/.0012,0,1)*np.clip((np.interp(x,[0,.008,.018,.028,.040],[.0195,.0235,.022,.020,.012])-y)/.003,0,1)*np.clip((.042-x)/.008,0,1)*np.clip((n[:,2]+.05)/.2,0,1)*np.clip(.35+x/.004,0,1)
+  # ai lati della bocca i baffi si uniscono alla barba
+  giu=np.clip((.0055-np.abs(x-(.0385+.10*np.clip(-y,0,.02))))/.002,0,1)*np.clip((.011-y)/.004,0,1)*np.clip((y+.034)/.004,0,1)*.42*(n[:,2]>-.2)
+  den=np.maximum(np.clip(M[ix[:,1],ix[:,0]]*1.35-.08,0,1),np.maximum(mous,giu))*(1-lip); den*=1-.6*np.clip((.012-np.abs(x-.019))/.006,0,1)*np.clip((y+.030)/.004,0,1)*np.clip((-.014-y)/.004,0,1)
+  den=np.clip(den,0,1); k=rng.random(len(X))<den**1.15*np.where(mous>.1,.85,np.where(giu>.1,.55,.30)); X,n,x,y,mous,den=[v[k][:10500] for v in (X,n,x,y,mous,den)]; N=len(X); ms=mous>.1; st=7
+  chin=np.clip(1-x/.05,0,1)*np.clip((-.012-y)/.02,0,1); L=(.0065+.0125*chin)*rng.uniform(.6,1.12,N)*(.45+.55*np.clip(den*1.4,0,1)); L[ms]=(.0095*rng.uniform(.7,1.1,N))[ms]
+  sd=np.sign(X[:,0]); nc=N//9; cl=cKDTree(X[:nc]).query(X)[1]; ph=rng.random(nc)*6.283
+  comb=np.c_[sd*.10*(1-chin)-sd*.25*chin*np.clip(x/.03,0,1),-np.ones(N),.05+.25*chin]; comb[ms]=np.c_[sd*np.clip(x/.010,.15,1)*.95,-.75*np.ones(N),.10*np.ones(N)][ms]; comb=unit(comb+rng.normal(size=(N,3))*.20)
+  d=unit(n*.75+comb*.75); cur=X-n*.0004; Q=[cur.copy()]
+  for s in range(st):
+    d=unit(d*.72+comb*.28+np.c_[np.sin(ph[cl]+s*.8),np.zeros(N),np.cos(ph[cl]*1.7+s*.7)]*.09); cur=cur+d*(L/st)[:,None]; cur+=(cur[cl]-cur)*.03*(s/st)
+    _,j=tree.query(cur); h_=((cur-PA[j])*NA[j]).sum(1); cur+=NA[j]*np.maximum(.0004+.0016*min(1,s/3)*rng.uniform(.5,1.2,N)-h_,0)[:,None]; Q.append(cur.copy())
+  Q=np.stack(Q,1); O=np.repeat(n[:,None],st+1,1)+rng.normal(size=(N,1,3))*.4; O=unit(O); save('barba',Q,O,rng.uniform(.75,1.35,N)*rng.uniform(.85,1.15,nc)[cl],np.full(N,.00013)*rng.uniform(.7,1.25,N)); print('barba',N,ms.sum())
 if __name__=='__main__':
+  eyez=J['FACIAL_L_EyelidUpperA'][2]
+  if 'barba' in sys.argv: beard(); sys.exit()
   lashes()
+  if 'ciglia' in sys.argv: sys.exit()
   for s in (sys.argv[4:] or STY): grow(s,STY[s])

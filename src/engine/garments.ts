@@ -127,6 +127,24 @@ export function rim(c: Capo, dir: 1 | -1, cz: number, half: number) {
   const med = [...r].filter(isFinite).sort((a, b) => a - b)[Math.floor(bins / 2)] ?? 0;
   return r.map((v) => (isFinite(v) ? v : med));
 }
+/** infila un capo dentro la vita dell'altro: la stoffa si stringe fino a stare sotto la cintura */
+export function tuck(c: Capo, b: Capo, half: number): Capo {
+  const top = rim(b, 1, 0, half), rad = new Float32Array(bins).fill(Infinity);
+  for (let i = 0; i < b.n; i++) {
+    const x = b.pos[i * 3], z = b.pos[i * 3 + 2]; if (Math.abs(x) > half) continue;
+    const k = ang(x, z), d = top[k] - b.pos[i * 3 + 1]; if (d < 0.03) rad[k] = Math.min(rad[k], Math.hypot(x, z));
+  }
+  const fin = [...rad].filter(isFinite), med = fin.sort((p, q) => p - q)[fin.length >> 1] ?? 0.15;
+  for (let k = 0; k < bins; k++) if (!isFinite(rad[k])) rad[k] = med;
+  { const r0 = rad.slice(), t0 = top.slice(); for (let k = 0; k < bins; k++) for (const d of [-1, 1]) { const q = (k + d + bins) % bins; rad[k] = Math.min(rad[k], r0[q]); top[k] = Math.min(top[k], t0[q]); } }
+  const pos = c.pos.slice(), at = (r: Float32Array, u: number) => { const i = Math.floor(u), f = u - i; return r[(i + bins) % bins] * (1 - f) + r[(i + 1 + bins) % bins] * f; };
+  for (let i = 0; i < c.n; i++) {
+    const x = pos[i * 3], z = pos[i * 3 + 2]; if (Math.abs(x) > half) continue;
+    const u = ((Math.atan2(x, z) / (2 * Math.PI) + 1) % 1) * bins - 0.5, up = pos[i * 3 + 1] - at(top, u); if (up > 0.05) continue;
+    const r = Math.hypot(x, z), lim = at(rad, u) - 0.008 + Math.max(0, up) * 0.55; if (r > lim) { pos[i * 3] = (x * lim) / r; pos[i * 3 + 2] = (z * lim) / r; }
+  }
+  return { ...c, pos, near: undefined };
+}
 /** toglie i triangoli oltre il bordo dell'altro capo (above: quelli sopra la quota) */
 export function trim(c: Capo, idx: Uint32Array, edge: Float32Array, above: boolean, cz: number, half: number) {
   const out: number[] = [];

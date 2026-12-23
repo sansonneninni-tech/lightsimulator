@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { useStore } from '../store';
 import { defaultLook, Look, HAIR_COLORS, EXPRESSIONS } from '../engine/human';
-import { buildMetaHuman, getQuality, MH_HAIR, ONLY_WOMAN, hairOf, Quality, setQuality } from '../engine/metahuman';
+import { FACES, buildMetaHuman, getQuality, MH_HAIR, ONLY_WOMAN, hairOf, Quality, setQuality } from '../engine/metahuman';
 import { COLORI, FANTASIE, outfitOf, SCARPE, SOPRA, SOTTO } from '../engine/garments';
 import { prepareHuman } from '../engine/figure';
 import { SKINS } from '../engine/mannequin';
@@ -41,6 +41,7 @@ function randomLook(fig: 'uomo' | 'donna'): Look {
   for (const [, l] of FACE) for (const [k] of l) L.s[k] = Math.random() < 0.6 ? +(rnd(-0.6, 0.6)).toFixed(2) : 0;
   L.form = pickR(FORMS)[0];
   L.hair = pickR(hairs(fig).slice(fig === 'donna' ? 3 : 0))[0];
+  L.face = pickR(FACES[fig]).id;
   L.beard = fig === 'uomo' && Math.random() < 0.5 ? +rnd(0.2, 1).toFixed(2) : 0;
   L.hairColor = L.age > 0.55 ? pickR(['#8d8a86', '#e3e0da']) : pickR(HAIR_COLORS).id;
   L.brows = pickR(BROWS)[0]; L.eyes = pickR(EYES)[0];
@@ -180,7 +181,7 @@ export default function Creator() {
     if (f === fig) return;
     const d = defaultLook(f, skin);
     setFig(f);
-    setLook((l) => ({ ...l, breast: 0, hair: d.hair, brows: d.brows, beard: 0, outfit: d.outfit, top: d.top, bottom: d.bottom, shoes: d.shoes, topColor: '', bottomColor: '', shoesColor: '', topPat: '', bottomPat: '' }));
+    setLook((l) => ({ ...l, face: '', breast: 0, hair: d.hair, brows: d.brows, beard: 0, outfit: d.outfit, top: d.top, bottom: d.bottom, shoes: d.shoes, topColor: '', bottomColor: '', shoesColor: '', topPat: '', bottomPat: '' }));
     setHeight(f === 'donna' ? Math.min(height, 1.66) : Math.max(height, 1.76));
   };
   const changeQuality = (q: Quality) => { setQuality(q); setQ(q); useStore.setState((s) => ({ people: [...s.people] })); };
@@ -230,6 +231,7 @@ export default function Creator() {
             <Slider label="Tono della pelle" lo="più scuro" hi="più chiaro" v={look.skinLight || 0} set={(v) => set({ skinLight: v })} />
           </>}
           {tab === 'Viso' && <>
+            <div className="row"><div className="k"><span>Volto di partenza</span></div><Chips items={FACES[fig].map((f) => [f.id, f.name] as [string, string])} v={look.face || ''} set={(v) => set({ face: v })} /></div>
             <div className="row"><div className="k"><span>Forma del viso</span></div><Chips items={FORMS} v={look.form} set={(v) => set({ form: v })} /></div>
             <div className="cr-sec">Tratti</div>
             {raceNames.map((n, i) => <Slider key={n} label={n} v={look.race[i]} min={0} max={1} set={(v) => setRace(i, v)} fmt={(v) => `${Math.round(v * 100)}%`} />)}

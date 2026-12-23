@@ -6,7 +6,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 import type { Look } from './human';
-import { Capo, fabric, gunzip, outfitOf, readCapo, rim, trim } from './garments';
+import { Capo, fabric, gunzip, outfitOf, readCapo, rim, trim, tuck } from './garments';
 
 export type Quality = 'light' | 'realistic';
 
@@ -192,7 +192,7 @@ const loadStrands = (name: string) => once(strandCache, name, async () => {
 });
 const ramp = (t: number, x: number[], y: number[]) => { let i = 1; while (i < x.length - 1 && t > x[i]) i++; const f = Math.min(1, Math.max(0, (t - x[i - 1]) / (x[i] - x[i - 1]))); return y[i - 1] + (y[i] - y[i - 1]) * f; };
 /** nastri sottili lungo le ciocche; keep = quota di ciocche (la versione leggera ne usa meno, più larghe) */
-function ribbons(s: Strands, move: (p: Float32Array, near: Int32Array) => void, face: FaceField, keep: number, wide: number, cap = Infinity) {
+function ribbons(s: Strands, move: (p: Float32Array, near: Int32Array) => void, face: FaceField, keep: number, wide: number, cap = Infinity, long = 1) {
   if (!s.near) {
     s.near = face.coarse!.bind(s.p);
     // i punti lontani dalla testa seguono quello prima di loro nella ciocca
@@ -200,6 +200,8 @@ function ribbons(s: Strands, move: (p: Float32Array, near: Int32Array) => void, 
   }
   const n = Math.round(s.n * keep), m = s.m, p = s.p.slice(0, n * m * 3);
   move(p, s.near);
+  // barba: si accorcia verso la radice
+  if (long < 1) for (let i = 0; i < n; i++) for (let j = m - 1, r = i * m * 3; j > 0; j--) for (let c = 0; c < 3; c++) p[r + j * 3 + c] = p[r + c] + (p[r + j * 3 + c] - p[r + c]) * long;
   const V = new Float32Array(n * m * 6), N = new Float32Array(n * m * 6), C = new Float32Array(n * m * 8), I = new Uint32Array(n * (m - 1) * 6);
   const wp = Array.from({ length: m }, (_, j) => ramp(j / (m - 1), [0, 0.08, 0.7, 1], [0.5, 1, 1, 0.12]) * wide), cp = Array.from({ length: m }, (_, j) => ramp(j / (m - 1), [0, 0.15, 1], [0.65, 1, 1.25]));
   let k = 0;
@@ -316,9 +318,34 @@ const FORMS: Record<string, Record<string, number>> = {
   oval: { testa: -0.25, mascella: -0.45, mento: 0.1 }, round: { testa: 0.55, guanceTesta: 0.8, mento: -0.35, mentoLargo: 0.3, fronte: -0.2 }, rectangular: { testa: -0.2, mascella: 0.75, mentoLargo: 0.55, fronte: 0.45 },
   square: { testa: 0.35, mascella: 1, mentoLargo: 0.8 }, triangular: { mascella: 0.95, mentoLargo: 0.4, testa: -0.1, guance: 0.4 }, invertedtriangular: { mascella: -0.9, mentoLargo: -0.8, zigomi: 0.5, fronte: 0.25 }, diamond: { zigomi: 1, mascella: -0.7, mentoLargo: -0.6, testa: 0.1 },
 };
+// volti di partenza: persone diverse dal modello GNM (v1..v6) unite a tratti marcati; i cursori si sommano sopra
+export const FACES: Record<Fig, { id: string; name: string; w: Record<string, number> }[]> = {
+  uomo: [
+    { id: '', name: 'Classico', w: { naso: -0.8, nasoLung: -0.6, nasoPunta: -0.8, testa: -0.5, guanceTesta: -0.7, occhi: 0.35, sopracciglia: 0.2 } },
+    { id: 'u1', name: 'Asciutto', w: { v2: 0.6, naso: -1, nasoLung: -0.4, nasoPunta: -1, testa: -1, guanceTesta: -0.5, guance: -0.9, zigomi: 0.4, mascella: 0.4, occhi: 0.3 } },
+    { id: 'u2', name: 'Giovane', w: { v3: -1.2, naso: -1.1, nasoLung: -1.1, nasoPunta: -1, narici: -0.7, testa: -0.6, occhi: 0.9, mascella: -0.6, mentoLargo: -0.5, labbroSup: 0.6, labbroInf: 0.5 } },
+    { id: 'u3', name: 'Squadrato', w: { v6: 1.2, naso: -0.5, nasoLung: -0.5, nasoPunta: -0.7, mascella: 1.3, mentoLargo: 1, mento: 0.5, guanceTesta: -0.5, sopracciglia: -0.5 } },
+    { id: 'u4', name: 'Delicato', w: { sesso: 0.45, naso: -1.1, nasoLung: -0.8, nasoPunta: -1, testa: -0.9, mascella: -0.9, mentoLargo: -0.8, occhi: 0.7, zigomi: 0.5 } },
+    { id: 'u5', name: 'Pieno', w: { v1: 1.3, naso: -0.3, nasoLung: -0.6, testa: 0.4, guanceTesta: 0.9, guance: 0.8, mento: -0.4 } },
+    { id: 'u6', name: 'Aquilino', w: { v4: 1.4, naso: -1.1, nasoGobba: 1.1, nasoLung: 0.3, nasoPunta: -0.8, testa: -0.9, guanceTesta: -0.4, zigomi: 0.6, fronte: 0.5 } },
+    { id: 'u7', name: 'Marcato', w: { v5: 1.2 } },
+  ],
+  donna: [
+    { id: '', name: 'Classico', w: {} },
+    { id: 'd1', name: 'Asciutto', w: { v2: 1.1, testa: -0.7, guanceTesta: -0.8, zigomi: 0.9, mascella: 0.3, naso: -0.4 } },
+    { id: 'd2', name: 'Dolce', w: { v3: 1, occhi: 0.6, naso: -0.6, nasoPunta: -0.5, mento: -0.3, mascella: -0.5, labbroInf: 0.5, labbroSup: 0.4 } },
+    { id: 'd3', name: 'Squadrato', w: { v6: 1, mascella: 0.9, mentoLargo: 0.7, sopracciglia: -0.4 } },
+    { id: 'd4', name: 'A cuore', w: { v3: -1, mascella: -0.9, mentoLargo: -0.8, zigomi: 0.7, fronte: 0.4, occhi: 0.4 } },
+    { id: 'd5', name: 'Pieno', w: { v1: 1.2, testa: 0.4, guanceTesta: 0.9, guance: 0.7, mento: -0.3 } },
+    { id: 'd6', name: 'Aquilino', w: { v4: 1.3, naso: -0.5, nasoGobba: 0.9, nasoLung: 0.6, testa: -0.5, zigomi: 0.4 } },
+    { id: 'd7', name: 'Marcato', w: { v5: 1.4, labbroSup: 0.5, labbroInf: 0.6, sopraccigliaAng: 0.5 } },
+  ],
+};
 function faceWeights(look: Look, fig: Fig) {
   const w: Record<string, number> = { ...(FORMS[look.form] || {}) }, s = look.s || {};
   for (const k in s) w[k] = (w[k] || 0) + s[k];
+  const f0 = FACES[fig].find((f) => f.id === (look.face || '')) || FACES[fig][0];
+  for (const k in f0.w) w[k] = (w[k] || 0) + f0.w[k];
   const [af, as, eu] = look.race;
   w.africa = af; w.asia = as - eu * (fig === 'donna' ? 0.45 : 0.1);
   w.eta = fig === 'uomo' ? look.age * 1.3 - 0.3 : look.age * 1.1 - 0.05;
@@ -410,10 +437,18 @@ const NECK: Record<Fig, Record<string, number[]>> = { donna: { chiara: [217, 178
 const WARM = new THREE.Color(0.92, 0.81, 0.74);
 const FLIPPED = /stringate|blazer|cappello/;
 
+const TUCKED = new Map<string, Capo>(); // capi infilati nei pantaloni, per coppia
 async function dress(look: Look, fig: Fig, tone: string, light: boolean) {
   const o = outfitOf(look, fig), size = light ? 1024 : 2048;
   type Pezzo = { c: Capo; name: string; file: string; idx: Uint32Array; mat: THREE.MeshStandardMaterial };
-  const under = { nero: '#19191b', bianco: '#ebe8e2', carne: '#c39a80' }[look.under || ''] || (tone === 'scura' ? '#ebe8e2' : '#2a2a2e');
+  // color carne: come l'intimo usato sul set, segue carnagione e tono della pelle
+  const carne = () => {
+    const [r, g, b] = NECK[fig][tone].map((v) => v / 255), c = new THREE.Color().setRGB(r, g, b, THREE.SRGBColorSpace), k = look.skinLight || 0;
+    if (tone === 'chiara') c.multiply(WARM);
+    c.multiplyScalar((1 + k * (k >= 0 ? 0.35 : 0.45)) * 0.88);
+    return '#' + c.getHexString();
+  };
+  const under = { nero: '#19191b', bianco: '#ebe8e2', carne: carne() }[look.under || ''] || (tone === 'scura' ? '#ebe8e2' : '#2a2a2e');
   const want: { f: string; t?: string; col?: boolean; color: string; pat: any; rough: number; slot: string }[] = [];
   const gonna = /gonna/.test(o.bot.id);
   if (!o.bot.id || gonna) want.push({ f: 'slip', color: under, pat: 'unita', rough: 0.8, slot: 'intimo' });
@@ -436,7 +471,10 @@ async function dress(look: Look, fig: Fig, tone: string, light: boolean) {
   const at = (s: string) => want.findIndex((w) => w.slot === s), S = at('sopra'), B = at('sotto'), Z = at('scarpe');
   const idx = cc.map((c) => c.idx), H = 0.2;
   if (S >= 0 && B >= 0) {
-    if (o.top.dentro || (gonna && o.top.id === 'maglietta')) idx[S] = trim(cc[S], idx[S], rim(cc[B], 1, 0, H).map((v) => v - 0.018), false, 0, H);
+    if (o.top.dentro || (gonna && o.top.id === 'maglietta')) {
+      const key = [fig, want[S].f, want[B].f].join(); if (!TUCKED.has(key)) TUCKED.set(key, tuck(cc[S], cc[B], H)); cc[S] = TUCKED.get(key)!;
+      idx[S] = trim(cc[S], idx[S], rim(cc[B], 1, 0, H).map((v) => v - 0.03), false, 0, H);
+    }
     else idx[B] = trim(cc[B], idx[B], rim(cc[S], -1, 0, H).map((v) => v + 0.03), true, 0, H);
   }
   if (Z >= 0 && B >= 0 && /pantaloni/.test(cc[B] ? want[B].f : '') && !/ini/.test(want[B].f)) {
@@ -494,9 +532,10 @@ export async function buildMetaHuman(look: Look, fig: Fig = 'donna', skin = 'chi
   const style = hairOf(look, fig), light = q === 'light', size = light ? 1024 : 2048;
   const tone = ['chiara', 'media', 'scura'].includes(skin) ? skin : 'media';
   const age = Math.max(0, look.age), hairHex = look.hairColor || '#3b2a20';
-  const [base, face, hair, lash, wear, tSkin, tNor, tBody, tEye] = await Promise.all([
-    loadBase(fig), loadFace(fig), style ? loadStrands(`${fig}-${style}`) : null, loadStrands(`${fig}-ciglia`), dress(look, fig, tone, light),
-    skinTex(fig, tone, hairHex, !style, look.beard || 0, (BROW[look.brows] ?? 1) * (fig === 'donna' ? 0.72 : 0.85), age, size), normalTex(fig, age), texOf(`${fig}-corpo-${tone}.webp`), texOf(`occhi-${look.eyes || 'brown'}.webp`),
+  const beard = fig === 'uomo' ? look.beard || 0 : 0;
+  const [base, face, hair, lash, hairs, wear, tSkin, tNor, tBody, tEye] = await Promise.all([
+    loadBase(fig), loadFace(fig), style ? loadStrands(`${fig}-${style}`) : null, loadStrands(`${fig}-ciglia`), beard ? loadStrands('uomo-barba') : null, dress(look, fig, tone, light),
+    skinTex(fig, tone, hairHex, !style, beard * 0.5, (BROW[look.brows] ?? 1) * (fig === 'donna' ? 0.72 : 0.85), age, size), normalTex(fig, age), texOf(`${fig}-corpo-${tone}.webp`), texOf(`occhi-${look.eyes || 'brown'}.webp`),
   ]);
   if (!tEye.userData.ok) { tEye.repeat.set(1.28, 1.28); tEye.offset.set(-0.14, -0.14); tEye.userData.ok = true; }
   const group = new THREE.Group();
@@ -585,14 +624,16 @@ export async function buildMetaHuman(look: Look, fig: Fig = 'donna', skin = 'chi
   // capelli e ciglia si attaccano all'osso della testa, così seguono le pose
   const head = scene.getObjectByName('head') as THREE.Bone;
   group.updateMatrixWorld(true);
-  const add = (s: Strands, name: string, mat: THREE.MeshStandardMaterial, keep: number, wide: number) => {
-    const mesh = new THREE.Mesh(ribbons(s, move, face, keep, wide, name === 'capelli' ? cap : Infinity), mat);
+  const add = (s: Strands, name: string, mat: THREE.MeshStandardMaterial, keep: number, wide: number, long = 1) => {
+    const mesh = new THREE.Mesh(ribbons(s, move, face, keep, wide, name === 'capelli' ? cap : Infinity, long), mat);
     mesh.name = name; mesh.castShadow = mesh.receiveShadow = true; mesh.frustumCulled = false;
     group.add(mesh); mesh.updateMatrixWorld(true); head.attach(mesh);
   };
   const hm = (c: string, mh: string) => { const m = new THREE.MeshStandardMaterial({ color: c, vertexColors: true, roughness: 0.42, metalness: 0, side: THREE.DoubleSide }); m.userData.mh = mh; return m; };
   if (hair) add(hair, 'capelli', hm(hairHex, 'capelli'), light ? 0.34 : 1, light ? 2 : 1.2);
-  add(lash, 'ciglia', hm('#1a1210', 'peli'), fig === 'donna' ? 0.75 : 0.6, 0.6);
+  // la barba cresce con il cursore: prima ombra e punte corte, poi peli lunghi e fitti
+  if (hairs) add(hairs, 'barba', hm(hairHex, 'peli'), (light ? 0.4 : 1) * Math.min(1, 0.35 + beard * 0.9), light ? 1.7 : 1, 0.1 + 0.9 * beard ** 1.4);
+  add(lash, 'ciglia', hm('#1a1210', 'peli'), 1, light ? 1.1 : 0.8);
   // una normale nulla diventa NaN nello shader e macchia lo scatto: se capita, guarda in su
   group.traverse((o: any) => {
     const n = o.geometry?.attributes?.normal as THREE.BufferAttribute | undefined;

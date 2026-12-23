@@ -88,7 +88,16 @@ for s in SEG:
     c=table(b,CL[b],s,'min')
     if c is not None:
       C,far=c; C=blur(C,1)-.005; X=np.minimum(X,np.where(far,9,C))
-    RT[b][s]=blur(X,2)
+    X=blur(X,2)
+    if s.startswith('arm') and b=='bruce':  # niente strozzature a metà braccio: dove i dati veri mancano il profilo resta teso tra spalla e gomito
+      n=len(X); u=np.arange(n)
+      for q in range(X.shape[1]):
+        H=[]
+        for i in u:
+          while len(H)>1 and (X[H[-1],q]-X[H[-2],q])*(i-H[-2])<=(X[i,q]-X[H[-2],q])*(H[-1]-H[-2]): H.pop()
+          H.append(i)
+        X[:,q]=X[:,q]*.1+.9*np.interp(u,H,X[H,q])*(1-.13*np.exp(-((TT-.55)/.3)**2))
+    RT[b][s]=X
 def fit(g,to,body=False,tight=1.):
   b=g['rig']; Q=np.zeros_like(g['P'])
   if b==to and not body: return g['P'].copy()
@@ -162,7 +171,7 @@ def snap(P,N,g,QP,QN,band):
   d,j=cKDTree(QP).query(P); h=((QP[j]-P)*QN[j]).sum(1); lat=np.sqrt(np.maximum(d**2-h**2,0)); w=np.exp(-(lat/band)**2)*np.clip(1-(d-.05)/.03,0,1); return P+QN[j]*((h-.0006)*w)[:,None],(lat<.004)&(d<.03),w,j
 def body(sex,b):
   g=MK[sex]; P=fit(g,b,True); wid=weld(g['P']); P=relax(g['P']*0+P,P,g['I'],wid,1)
-  k=~((g['S'][:,[SEG.index('hand_l'),SEG.index('hand_r')]].sum(1)>.65)); ft=g['S'][:,[SEG.index('foot_l'),SEG.index('foot_r')]].sum(1)<.6; ft|=(P[:,1]>jp(b,'foot_l')[1]-.03)&(np.abs(P[:,2]-jp(b,'foot_l')[2])<.07); keep=((k&ft)[g['I']].all(1))&(P[g['I']][...,1].max(1)<jp(b,'neck_01')[1]+.05); g={**g,'P':P}; g=compact(g,keep)
+  k=~((g['S'][:,[SEG.index('hand_l'),SEG.index('hand_r')]].sum(1)>.65)); ft=g['S'][:,[SEG.index('foot_l'),SEG.index('foot_r')]].sum(1)<.6; ft|=(P[:,1]>jp(b,'foot_l')[1]-.055)&(np.abs(P[:,2]-jp(b,'foot_l')[2])<.085); keep=((k&ft)[g['I']].all(1))&(P[g['I']][...,1].max(1)<jp(b,'neck_01')[1]+.05); g={**g,'P':P}; g=compact(g,keep)
   # smussa: la superficie sotto l'intimo resta liscia
   wid=weld(g['P']); P=g['P']; M,dg=adj(wid[g['I']],wid.max()+1); X=np.zeros((wid.max()+1,3)); c=np.bincount(wid)[:,None]; np.add.at(X,wid,P); X/=c; crot=jp(b,'thigh_l')[1]; low=np.exp(-((X[:,1]-crot+.03)/.075)**2)*(np.abs(X[:,0])<.11); tb=(X[:,1]-jp(b,'pelvis')[1])/FR[b]['torso'][4]; ch=np.exp(-((tb-.62)/.16)**2)*(X[:,2]>jp(b,'pelvis')[2]); wt=np.clip(low+.45*ch,0,1)[:,None]
   for it in range(26): X=X+(((M@X)/dg-X)*.6)*wt*(1 if it%2==0 else (1 if sex=='uomo' else .3))
@@ -170,7 +179,16 @@ def body(sex,b):
   F=np.fromfile(W+f'{b}-fin-pos.bin',np.float32).reshape(-1,3).astype(float); FI=np.fromfile(W+f'{b}-0-idx.bin',np.uint32).reshape(-1,3).astype(int) ; FN=normals(F,FI,weld(F)); m=F[:,1]<jp(b,'neck_01')[1]+.07
   P,o1,w1,j1=snap(g['P'],N,g,F[m],FN[m],.045); hd=SK[b][0]; hs=hd['S'][:,[SEG.index(x) for x in('hand_l','hand_r','fore_l','fore_r')]].sum(1)>.5; HN=normals(hd['P'],hd['I'],weld(hd['P'])); arm=g['S'][:,[SEG.index(x) for x in('fore_l','fore_r','hand_l','hand_r')]].sum(1)>.5; P2,o2,w2,j2=snap(P,N,g,hd['P'][hs],HN[hs],.03); P=np.where(arm[:,None],P2,P); g['P']=P
   # piedi di Bo
-  s=[SEG.index('foot_l'),SEG.index('foot_r')]; ft=BO['S'][:,s].sum(1); fg={**BO,'P':fit(BO,b)}; fg=compact(fg,(ft[BO['I']]>.5).all(1)); return g,wid,fg,(o1,arm&o2)
+  s=[SEG.index('foot_l'),SEG.index('foot_r')]; ft=BO['S'][:,s].sum(1); fg={**BO,'P':fit(BO,b)}; fg=compact(fg,(ft[BO['I']]>.5).all(1))
+  # caviglia: la gamba si stringe attorno al bordo del piede e ci finisce dentro, senza gradini né fessure
+  P=g['P']; Fp=fg['P']; fw=weld(Fp); e=np.sort(np.concatenate([fw[fg['I']][:,q] for q in([0,1],[1,2],[2,0])]),1); u,c=np.unique(e,axis=0,return_counts=True); be=np.unique(u[c==1]); rep=np.zeros((fw.max()+1,3)); rep[fw]=Fp; R=rep[be]
+  for sg in(1,-1):
+    r=R[(R[:,0]*sg>0)&(R[:,1]>jp(b,'foot_l')[1]-.045)]; ce=np.array([(r[:,0].min()+r[:,0].max())/2,(r[:,2].min()+r[:,2].max())/2]); an=lambda q:np.arctan2(q[:,0]-ce[0],q[:,2]-ce[1]); rad=lambda q:np.hypot(q[:,0]-ce[0],q[:,2]-ce[1])
+    def ring(q,v): a=an(q); o=np.argsort(a); a,v=a[o],v[o]; g_=np.linspace(-np.pi,np.pi,49); da=np.abs((g_[:,None]-a[None]+np.pi)%(2*np.pi)-np.pi); w=np.exp(-(da/.16)**2)+1e-9; m=(w*v).sum(1)/w.sum(1); return lambda t:np.interp(t,g_,m)
+    ry=ring(r,r[:,1]); rf=ring(r,rad(r)); print(b,sg,len(r),'bordo',r[:,1].min().round(3),r[:,1].max().round(3),'raggio',rad(r).min().round(3),rad(r).max().round(3))
+    k=np.where((P[:,0]*sg>0)&(P[:,1]<r[:,1].max()+.11)&(rad(P)<.14))[0]; q=P[k]; a=an(q); up=q[:,1]-ry(a); band=np.abs(up)<.016; rp=ring(q[band],rad(q[band])); w=np.clip(1-up/.085,0,1); w=w*w*(3-2*w); f=1+(rf(a)*1.004/rp(a)-1)*w; rr=rad(q)*f; low=up<.004; rr=np.where(low,np.minimum(rr,rf(a)*(1.0-np.clip((.004-up)/.02,0,1)*.16)),rr)
+    f=rr/np.maximum(rad(q),1e-6); P[k,0]=ce[0]+(q[:,0]-ce[0])*f; P[k,2]=ce[1]+(q[:,2]-ce[1])*f
+  g['P']=P; return g,wid,fg,(o1,arm&o2)
 TOPS=lambda:{'camicia':load('ada',1),'maglietta':load('bo',1),'giacca':load('bruce',0)}
 ARM=('arm_l','arm_r'); FORE=('fore_l','fore_r')
 def catalogue():
@@ -202,8 +220,8 @@ def shells(sex,b,g):
   arm=np.maximum(loc(b,'arm_l',P)[0]*(P[:,0]>0),loc(b,'arm_r',P)[0]*(P[:,0]<0)); k=L/.46
   def neck(a,df,db): c=nk[1]+.02*k; d=(df*front+db*(1-front))*k; return (np.hypot(ax/(a*k),np.minimum(y-c,0)/d)-1)*.05
   def hole(r): return np.hypot(ax-sh[0]-.012*k,(y-sh[1])*.62)-r*k
-  up=lambda lo:y-lo; armw=g['S'][:,[SEG.index(q+x) for q in('arm','fore') for x in('_l','_r')]].sum(1); legs=lambda lo:y-lo
-  D={'canotta':(np.minimum.reduce([up(h(-.06)),neck(.085,.13,.05),hole(.062),.45-armw]),.006,10),'sport':(np.minimum.reduce([up(h(.42)),neck(.085,.13,.07),hole(.072),.45-armw]),.003,3),'slip':(np.minimum(h(.13)-y,y-(crot-.075*k+np.maximum(ax-.018,0)*.95)),.0025,2),'leggings':(np.minimum(h(.27)-y,y-an-.06),.0025,2),'ciclisti':(np.minimum(h(.27)-y,y-kn-.08),.0025,2),'aderente':(np.minimum.reduce([up(h(-.04)),neck(.072,.055,.02),(.93-np.maximum(loc(b,'fore_l',P)[0]*(P[:,0]>0),loc(b,'fore_r',P)[0]*(P[:,0]<0)))*.2]),.0035,4)}
+  up=lambda lo:y-lo; armw=g['S'][:,[SEG.index(q+x) for q in('arm','fore','hand') for x in('_l','_r')]].sum(1); legs=lambda lo:y-lo
+  D={'canotta':(np.minimum.reduce([up(h(-.06)),neck(.076,.13,.05),hole(.052),.45-armw]),.006,10),'sport':(np.minimum.reduce([up(h(.42)),neck(.076,.13,.07),hole(.060),.45-armw]),.003,3),'slip':(np.minimum(h(.13)-y,y-(crot-.075*k+np.maximum(ax-.018,0)*.95)),.0025,2),'leggings':(np.minimum(h(.27)-y,y-an-.06),.0025,2),'ciclisti':(np.minimum(h(.27)-y,y-kn-.08),.0025,2),'aderente':(np.minimum.reduce([up(h(-.04)),neck(.072,.055,.02),(.93-np.maximum(loc(b,'fore_l',P)[0]*(P[:,0]>0),loc(b,'fore_r',P)[0]*(P[:,0]<0)))*.2]),.0035,4)}
   if sex=='donna':  # t-shirt da donna: la stoffa cade dal seno, maniche a metà braccio
     al=loc(b,'arm_l',P)[0]*(P[:,0]>0)+loc(b,'arm_r',P)[0]*(P[:,0]<0); D['maglietta']=(np.minimum.reduce([up(h(-.10)),neck(.074,.06,.02),np.where(armw>.3,(.60-al)*.2,1)]),.0075,16)
   out={}
@@ -215,11 +233,11 @@ def shells(sex,b,g):
   return out
 SH=('canotta','sport','aderente','maglietta')
 TIGHT={('donna','giacca'):.75,('donna','felpa'):.75,('donna','cargo'):.7,('donna','maglietta'):.2,('uomo','maglietta'):.7,('donna','pantaloncini'):.42,('uomo','pantaloncini'):.8}
-def push(P,I,wid,BP,BN,m):
+def push(P,I,wid,BP,BN,m,rip=3,cap=.03):
   # niente stoffa dentro la pelle: spinge fuori e distribuisce lo spostamento attorno
   t=cKDTree(BP); M,dg=adj(wid[I],wid.max()+1); c=np.bincount(wid)[:,None]
-  for r in range(3):
-    d,j=t.query(P,k=4); w=1/(d+.002)**2; h=(((P[:,None]-BP[j])*BN[j]).sum(2)*w).sum(1)/w.sum(1); n=unit((BN[j]*w[...,None]).sum(1)); e=np.where((d[:,0]<.05),np.maximum(m-h,0),0)[:,None]; D=np.zeros((wid.max()+1,3)); np.add.at(D,wid,n*np.minimum(e,.03)); D/=c; rep=np.zeros((len(D),3)); rep[wid]=P; dk,jk=cKDTree(rep).query(rep,k=28); nr=np.linalg.norm(D,axis=1); near=np.where(dk<.016,nr[jk],-1); D=D[jk[np.arange(len(D)),near.argmax(1)]]  # gli strati di uno stesso orlo si muovono insieme
+  for r in range(rip):
+    d,j=t.query(P,k=4); w=1/(d+.002)**2; h=(((P[:,None]-BP[j])*BN[j]).sum(2)*w).sum(1)/w.sum(1); n=unit((BN[j]*w[...,None]).sum(1)); e=np.where((d[:,0]<.05),np.maximum(m-h,0),0)[:,None]; D=np.zeros((wid.max()+1,3)); np.add.at(D,wid,n*np.minimum(e,cap)); D/=c; rep=np.zeros((len(D),3)); rep[wid]=P; dk,jk=cKDTree(rep).query(rep,k=28); nr=np.linalg.norm(D,axis=1); near=np.where(dk<.016,nr[jk],-1); D=D[jk[np.arange(len(D)),near.argmax(1)]]  # gli strati di uno stesso orlo si muovono insieme
     wk=np.exp(-(dk/.009)**2)
     for _ in range(2): D=(D[jk]*wk[...,None]).sum(1)/wk.sum(1)[:,None]
     P=P+D[wid]
@@ -228,24 +246,28 @@ if __name__=='__main__':
   C=catalogue(); prev={}
   for sex,b in (('donna','ada'),('uomo','bruce')):
     g,wid,fg,ov=body(sex,b); BP=g['P']; BN=normals(BP,g['I'],wid); g['U']=np.c_[np.arctan2(BP[:,0],BP[:,2])*.15+BP[:,0]*.5,BP[:,1]]*4; z=[]
-    z.append(('pelle',write('pelle',sex,g,BP))); FB=fg['P']; fw=weld(FB); FN=normals(FB,fg['I'],fw); z.append(('piedi',write('piedi',sex,fg,FB))); prev[sex]={'pelle':(BP,g['I']),'piedi':(FB,fg['I'])}; VP=np.fromfile(W+f'{b}-fin-pos.bin',np.float32).reshape(-1,3).astype(float); VI=np.fromfile(W+f'{b}-0-idx.bin',np.uint32).reshape(-1,3).astype(int); VN=normals(VP,VI,weld(VP)); vb=gzip.decompress(open(OUT+f'{sex}.viso','rb').read()); vn=int.from_bytes(vb[:4],'little'); vh=json.loads(vb[4:4+vn]); vq=np.frombuffer(vb,np.uint16,vh['n']*3,4+vn).reshape(3,-1).T/65535*(np.array(vh['hi'])-vh['lo'])+vh['lo']; VN=VN[cKDTree(VP).query(vq)[1]]; VP=vq; vl=np.where(VP[:,1]<jp(b,'neck_01')[1]+.09)[0]; AP,AN=np.concatenate([BP,FB]),np.concatenate([BN,FN]); QP,QN=np.concatenate([AP,VP[vl]]),np.concatenate([AN,VN[vl]])
+    z.append(('pelle',write('pelle',sex,g,BP))); FB=fg['P']; fw=weld(FB); FN=normals(FB,fg['I'],fw); z.append(('piedi',write('piedi',sex,fg,FB))); prev[sex]={'pelle':(BP,g['I']),'piedi':(FB,fg['I'])}; VP=np.fromfile(W+f'{b}-fin-pos.bin',np.float32).reshape(-1,3).astype(float); VI=np.fromfile(W+f'{b}-0-idx.bin',np.uint32).reshape(-1,3).astype(int); VN=normals(VP,VI,weld(VP)); vb=gzip.decompress(open(OUT+f'{sex}.viso','rb').read()); vn=int.from_bytes(vb[:4],'little'); vh=json.loads(vb[4:4+vn]); vq=np.frombuffer(vb,np.uint16,vh['n']*3,4+vn).reshape(3,-1).T/65535*(np.array(vh['hi'])-vh['lo'])+vh['lo']; VN=VN[cKDTree(VP).query(vq)[1]]; VP=vq; vl=np.where(VP[:,1]<jp(b,'neck_01')[1]+.09)[0]; AP,AN=np.concatenate([BP,FB]),np.concatenate([BN,FN]); vc=vl[(VP[vl][:,1]>jp(b,'neck_01')[1]-.035)&(np.abs(VP[vl][:,0])<.07)]; dp,jp_=cKDTree(BP).query(VP[vl]); vs=vl[(((VP[vl]-BP[jp_])*BN[jp_]).sum(1)<.008)&(VN[vl][:,1]>-.2)]; QP,QN=np.concatenate([AP,VP[vc]]),np.concatenate([AN,VN[vc]])  # il petto del viso finisce sotto la pelle: spinge solo il collo
     L=[(n,o) for n,o in C.items() if not(sex=='donna' and n=='maglietta')]+[(n,{**o,'rig':b}) for n,o in shells(sex,b,g).items()]
     if sex=='donna': L+= [('gonna',skirt(b,BP,.98,.35,.010)),('minigonna',skirt(b,BP,.52,.22,.004)),('gonna-lunga',skirt(b,BP,1.75,.22,.013))]
     L+=[('stringate',loadmkc(sex,'shoes01')),('blazer',loadmkc(sex,'blazer','top')),('cappello',hat(sex,b))]
     OUTER=('maglietta','giacca','felpa','blazer'); L.sort(key=lambda t:t[0] in OUTER)
     for n,g1 in L:
       wd=weld(g1['P']); P=fit(g1,b,tight=TIGHT.get((sex,n),1.)) if g1['rig']!=b else g1['P'].copy()
-      if g1['rig']!=b: P=relax(g1['P'],P,g1['I'],wd,5); P=push(P,g1['I'],wd,QP,QN,.0045 if n in('pantaloni','cargo','bermuda','pantaloncini') else .003)
+      if g1['rig']!=b: P=relax(g1['P'],P,g1['I'],wd,5); P=push(P,g1['I'],wd,QP,QN,.0045 if n in('pantaloni','cargo','bermuda','pantaloncini') else .003,7 if n in('giacca','felpa','cargo') else 3)
       if n in OUTER:  # l'orlo sta fuori dai pantaloni
         for q in ('pantaloni','cargo'):
           p,i=prev[sex][q]; k=np.abs(p[:,0])<.3; wq=weld(p); P=push(P,g1['I'],wd,p[k],normals(p,i,wq)[k],.005)
-      if n in SH: P=push(P,g1['I'],wd,VP[vl],VN[vl],.0045)
+      if n in SH: P=push(P,g1['I'],wd,VP[vc],VN[vc],.0045); P=push(P,g1['I'],wd,VP[vs],VN[vs],.0035,2,.004)
       if n=='maglietta' and sex=='donna':  # la stoffa si tende e cade liscia, sempre fuori da pelle e pantaloni
         p,i=prev[sex]['pantaloni']; k=np.abs(p[:,0])<.3; OP=np.concatenate([BP,VP[vl],p[k]]); ON=np.concatenate([BN,VN[vl],normals(p,i,weld(p))[k]]); nw=wd.max()+1; M,dg=adj(wd[g1['I']],nw); ar=np.zeros(nw); ar[wd]=g1['S'][:,1:].sum(1) if 'S' in g1 else 0; rate=(.75*np.clip(1-ar*1.2,0.15,1))[:,None]; Y=np.zeros((nw,3)); Y[wd]=P; Y0=Y.copy()
         for r in range(6):
           for _ in range(14): Z=(M@Y)/dg; Z[:,1]=Y[:,1]*.85+Z[:,1]*.15; Y=Y+(Z-Y)*rate
           Y[:,1]=Y[:,1]+(Y0[:,1]-Y[:,1])*.8; P=push(Y[wd],g1['I'],wd,OP,ON,.0055); Y[wd]=P
       m=cover(P,g1['I'],wd,AP,AN)
+      if n in('pantaloni','pantaloncini','cargo','bermuda','leggings','ciclisti','slip'): m&=np.r_[g['S'][:,[SEG.index(q+x) for q in('arm','fore','hand') for x in('_l','_r')]].sum(1),np.zeros(len(FB))]<.3  # il polso accanto alla coscia non è coperto
+      if n in('pantaloni','cargo','bermuda','pantaloncini'): m[:len(BP)]|=(BP[:,1]<P[:,1].max()-.035)&(BP[:,1]>jp(b,'thigh_l')[1]-.06)&(g['S'][:,[SEG.index(q+x) for q in('arm','fore','hand') for x in('_l','_r')]].sum(1)<.3)
+      if n in('giacca','felpa'):  # manica e busto chiusi: sotto non resta pelle nemmeno all'ascella
+        fo=np.maximum(loc(b,'fore_l',BP)[0]*(BP[:,0]>.2),loc(b,'fore_r',BP)[0]*(BP[:,0]<-.2)); m[:len(BP)]|=(BP[:,1]>P[:,1].min()+.06)&(BP[:,1]<jp(b,'neck_01')[1]-.06)&(fo<.7)&(g['S'][:,[SEG.index('hand_l'),SEG.index('hand_r')]].sum(1)<.1)
       if 'gonna' in n: hem=P[:,1].min(); arm=np.r_[g['S'][:,[SEG.index(q+x) for q in('arm','fore','hand') for x in('_l','_r')]].sum(1),np.zeros(len(FB))]; m|=(AP[:,1]>hem+.13)&(AP[:,1]<P[:,1].max()-.02)&(arm<.3)
       vm=np.zeros(len(VP),bool); vm[vl]=cover(P,g1['I'],wd,VP[vl],VN[vl],.02,.03)&(VP[vl][:,1]<jp(b,'neck_01')[1]+.01); g1={**g1,'mask':np.packbits(m[:len(BP)],bitorder='little').tobytes()+np.packbits(m[len(BP):],bitorder='little').tobytes()+np.packbits(vm,bitorder='little').tobytes()}; z.append((n,write(n,sex,g1,P))); prev[sex][n]=(P,g1['I'])
     print(sex,z)
