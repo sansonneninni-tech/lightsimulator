@@ -18,7 +18,12 @@ const EYES = [['brown', 'Castani'], ['brownlight', 'Nocciola'], ['green', 'Verdi
 const EYE_SW: Record<string, string> = { brown: '#4a2c1a', brownlight: '#8a5a2e', green: '#4f6b3a', blue: '#3c6a9a', lightblue: '#8db4d8', grey: '#8a9096' };
 const FORMS = [['', 'Libera'], ['oval', 'Ovale'], ['round', 'Tonda'], ['rectangular', 'Rettangolare'], ['square', 'Quadrata'], ['triangular', 'Triangolare'], ['invertedtriangular', 'A cuore'], ['diamond', 'A diamante']];
 
-const BODY: [string, string, string, string][] = [['spalle', 'Spalle', 'strette', 'larghe'], ['torace', 'Torace', 'stretto', 'ampio'], ['fianchi', 'Fianchi', 'stretti', 'larghi'], ['pancia', 'Pancia', 'piatta', 'pronunciata'], ['glutei', 'Glutei', 'piccoli', 'pieni'], ['collo', 'Collo', 'sottile', 'robusto']];
+const BUST: [string, string, string, string][] = [
+  ['senoQuota', 'Altezza seno', 'basso', 'alto'],
+  ['senoDistanza', 'Distanza seno', 'ravvicinato', 'distante'],
+  ['senoForma', 'Profilo seno', 'a goccia', 'rotondo'],
+];
+const BODY: [string, string, string, string][] = [['spalle', 'Spalle', 'strette', 'larghe'], ['torace', 'Torace', 'stretto', 'ampio'], ['fianchi', 'Fianchi', 'stretti', 'larghi'], ['pancia', 'Pancia', 'piatta', 'pronunciata'], ['glutei', 'Glutei', 'piccoli', 'pieni'], ['gluteiQuota', 'Altezza glutei', 'bassi', 'alti'], ['gluteiLarghezza', 'Larghezza glutei', 'stretti', 'larghi'], ['collo', 'Collo', 'sottile', 'robusto']];
 const FACE: [string, [string, string, string, string][]][] = [
   ['Testa', [['testa', 'Larghezza', 'stretta', 'larga'], ['guanceTesta', 'Pienezza', 'scavata', 'piena'], ['fronte', 'Fronte', 'bassa', 'alta']]],
   ['Occhi', [['occhi', 'Grandezza', 'piccoli', 'grandi'], ['occhiDist', 'Distanza', 'vicini', 'lontani'], ['occhiAng', 'Taglio', 'all\'ingiù', 'all\'insù'], ['palpebre', 'Apertura', 'socchiusi', 'aperti']]],
@@ -181,7 +186,7 @@ export default function Creator() {
     if (f === fig) return;
     const d = defaultLook(f, skin);
     setFig(f);
-    setLook((l) => ({ ...l, face: '', breast: 0, hair: d.hair, brows: d.brows, beard: 0, outfit: d.outfit, top: d.top, bottom: d.bottom, shoes: d.shoes, topColor: '', bottomColor: '', shoesColor: '', topPat: '', bottomPat: '' }));
+    setLook((l) => ({ ...l, face: '', breast: 0, under: l.under === 'scultura' ? '' : l.under, hair: d.hair, brows: d.brows, beard: 0, outfit: d.outfit, top: d.top, bottom: d.bottom, shoes: d.shoes, topColor: '', bottomColor: '', shoesColor: '', topPat: '', bottomPat: '' }));
     setHeight(f === 'donna' ? Math.min(height, 1.66) : Math.max(height, 1.76));
   };
   const changeQuality = (q: Quality) => { setQuality(q); setQ(q); useStore.setState((s) => ({ people: [...s.people] })); };
@@ -226,7 +231,7 @@ export default function Creator() {
             <Slider label="Muscoli" v={look.muscle} min={0} max={1} set={(v) => set({ muscle: v })} fmt={(v) => (v < 0.35 ? 'pochi' : v > 0.65 ? 'tanti' : 'nella media')} />
             <Slider label="Peso" v={look.weight} min={0} max={1} set={(v) => set({ weight: v })} fmt={(v) => (v < 0.35 ? 'magro' : v > 0.65 ? 'robusto' : 'nella media')} />
             {fig === 'donna' && <Slider label="Seno" lo="piccolo" hi="grande" v={look.breast} set={(v) => set({ breast: v })} />}
-            {BODY.map(([k, n, lo, hi]) => <Slider key={k} label={n} lo={lo} hi={hi} v={look.s[k] || 0} set={(v) => setS(k, v)} />)}
+            {(fig === 'donna' ? [...BUST, ...BODY] : BODY).map(([k, n, lo, hi]) => <Slider key={k} label={n} lo={lo} hi={hi} v={look.s[k] || 0} set={(v) => setS(k, v)} />)}
             <div className="row"><div className="k"><span>Pelle</span></div><Chips items={SKINS.map((s) => [s.id, s.name])} v={skin} set={setSkin} sw={Object.fromEntries(SKINS.map((s) => [s.id, s.color]))} /></div>
             <Slider label="Tono della pelle" lo="più scuro" hi="più chiaro" v={look.skinLight || 0} set={(v) => set({ skinLight: v })} />
           </>}
@@ -245,13 +250,13 @@ export default function Creator() {
             {fig === 'uomo' && <Slider label="Barba" v={look.beard || 0} min={0} max={1} set={(v) => set({ beard: v < 0.04 ? 0 : v })} fmt={(v) => (v < 0.04 ? 'rasata' : v < 0.45 ? 'accennata' : v < 0.8 ? 'corta' : 'piena')} />}
           </>}
           {tab === 'Abiti' && <>
-            <div className="row"><div className="k"><span>Sopra</span></div><Chips items={chips(SOPRA, fig)} v={wear.top.id} set={(v) => put({ top: v, topColor: '', topPat: '' })} /></div>
+            <div className="row"><div className="k"><span>Sopra</span></div><Chips items={chips(SOPRA, fig)} v={wear.top.id} set={(v) => put({ top: v, ...(v && look.under === 'scultura' ? { under: '' } : {}), topColor: '', topPat: '' })} /></div>
             {wear.top.id && <><Swatches v={wear.topColor} set={(v) => put({ topColor: v })} /><Chips items={FANTASIE} v={wear.topPat} set={(v) => put({ topPat: v })} /></>}
-            <div className="row"><div className="k"><span>Sotto</span></div><Chips items={chips(SOTTO, fig)} v={wear.bot.id} set={(v) => put({ bottom: v, bottomColor: '', bottomPat: '' })} /></div>
+            <div className="row"><div className="k"><span>Sotto</span></div><Chips items={chips(SOTTO, fig)} v={wear.bot.id} set={(v) => put({ bottom: v, ...(v && look.under === 'scultura' ? { under: '' } : {}), bottomColor: '', bottomPat: '' })} /></div>
             {wear.bot.id && <><Swatches v={wear.botColor} set={(v) => put({ bottomColor: v })} /><Chips items={FANTASIE} v={wear.botPat} set={(v) => put({ bottomPat: v })} /></>}
             <div className="row"><div className="k"><span>Scarpe</span></div><Chips items={chips(SCARPE, fig)} v={wear.shoes.id} set={(v) => put({ shoes: v, shoesColor: '' })} /></div>
             {wear.shoes.id && <Swatches v={wear.shoesColor} set={(v) => put({ shoesColor: v })} />}
-            {(!wear.top.id || !wear.bot.id) && <div className="row"><div className="k"><span>Intimo</span></div><Chips items={UNDER} v={look.under || ''} set={(v) => set({ under: v })} /></div>}
+            {(!wear.top.id || !wear.bot.id) && <div className="row"><div className="k"><span>Intimo</span></div><Chips items={!wear.top.id && !wear.bot.id ? [...UNDER, ['scultura', 'Nudo stilizzato']] : UNDER} v={look.under || ''} set={(v) => set({ under: v })} /></div>}
             <div className="line"><span>Cappello</span><div className={`toggle ${look.hat ? 'on' : ''}`} onClick={() => set({ hat: look.hat ? '' : 'fedora01' })} /></div>
             <div className="hint">Il colore degli abiti conta per la luce: un tessuto chiaro rimbalza luce sul viso, uno scuro la assorbe.</div>
           </>}

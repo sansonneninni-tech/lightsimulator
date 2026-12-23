@@ -232,7 +232,8 @@ const cone = (j: string): Cone => {
   const x = j.endsWith('_r') ? -1 : 1;
   if (j.startsWith('shoulder')) return { rest: V(0, -1, 0), mid: V(0.5 * x, -0.2, 0.85), max: 118 };
   if (j.startsWith('hip')) return { rest: V(0, -1, 0), mid: V(0.12 * x, -0.75, 0.66), max: 74 };
-  return { rest: V(0, 1, 0), mid: V(0, 1, 0.12), max: j === 'spine' ? 42 : 48 };
+  if (j === 'spine') return { rest: V(0, 1, 0), mid: V(0, 1, 0), max: 110 };
+  return { rest: V(0, 1, 0), mid: V(0, 1, 0.12), max: 48 };
 };
 const HINGE: Record<string, { sign: number; max: number; twist: [number, number] }> = {
   elbow: { sign: -1, max: 142, twist: [-95, 55] }, // verso il petto molto, in fuori meno
@@ -260,6 +261,15 @@ export function dragJoint(root: THREE.Group, cur: JointRot, jointName: string, o
   if (!h) {
     des.applyQuaternion(J.parent!.getWorldQuaternion(new THREE.Quaternion()).invert());
     const { c, twist } = split(jointName, quatOf(cur[jointName])), a = c.mid.angleTo(des), m = RAD(c.max);
+    // Il piegamento in avanti comprende la flessione delle anche. Limite
+    // ellittico per non concedere altrettanta libertà di lato o all'indietro.
+    if (jointName === 'spine') {
+      const az = Math.atan2(des.x, des.z);
+      const limit = 1 / Math.hypot(Math.sin(az) / 42, Math.cos(az) / (des.z >= 0 ? c.max : 35));
+      if (a > RAD(limit)) des.setFromSphericalCoords(1, RAD(limit), az);
+      // Il busto non ha una maniglia di torsione. Conserva quella della posa.
+      return { spine: eulerOf(swing(c, des).multiply(twistQ(twist))) };
+    }
     if (a > m) { // al limite l'arto si ferma sul bordo del cono
       const ax = new THREE.Vector3().crossVectors(c.mid, des);
       if (ax.lengthSq() < 1e-6) return {};

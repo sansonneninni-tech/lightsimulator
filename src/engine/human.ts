@@ -19,7 +19,7 @@ export interface Look {
   outfit: string;   // abito completo (vecchi progetti); ora valgono top e bottom
   top?: string;     // abito da cui si prende la parte di sopra ('' = nudo sopra)
   bottom?: string;  // abito da cui si prende la parte di sotto ('' = nudo sotto)
-  under?: string;   // intimo: '' nessuno, oppure il colore (nero, bianco, carne)
+  under?: string;   // intimo automatico, nero, bianco, carne o 'scultura' senza capi
   outfitHue: number;   // gradi
   outfitLight: number; // -1..1
   shoes: string;

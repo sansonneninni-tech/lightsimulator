@@ -30,7 +30,7 @@ Non toccare tutto il resto: `Engine.ts`, stanza, luci, arredi, camera, interfacc
 ## Regole che non cambiano
 
 - I progetti già salvati devono aprirsi: non rinominare e non togliere gli id di capi, tagli e campi di `Look`. Un id vecchio si collega al nuovo, come fa `OLD_HAIR`.
-- I personaggi tengono sempre almeno l'intimo. Nessun dettaglio esplicito.
+- I personaggi tengono almeno l'intimo salvo la scelta esplicita «Nudo stilizzato» per adulti. In questa modalità usa solo una finitura da scultura opaca, con anatomia esterna in rilievo e senza texture cutanee.
 - Seduto e steso non creano da soli sedie o letti.
 - La qualità (Light o Realistic) la sceglie chi usa l'app, anche su telefono. Mai abbassarla in automatico.
 - Niente modelli, texture o codice presi da videogiochi. Per materiale nuovo servono licenze che ammettano l'uso commerciale, da scrivere in `public/human/LICENSE.txt`.
