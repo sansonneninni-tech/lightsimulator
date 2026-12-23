@@ -229,6 +229,7 @@ export function contrastLabel(r: number) {
 export function PersonCard({ id }: { id: string }) {
   const P = useStore((s) => s.people.find((p) => p.id === id));
   const manikin = useStore((s) => s.manikin);
+  const [more, setMore] = useState(false);
   // il contrasto si ricalcola a ogni cambio di luci, sole, ambiente o persone
   useStore((s) => s.lights); useStore((s) => s.sun); useStore((s) => s.ambient); useStore((s) => s.people); useStore((s) => s.furniture);
   const st = useStore.getState;
@@ -242,6 +243,10 @@ export function PersonCard({ id }: { id: string }) {
   return (
     <Pop x={xy.x} y={xy.y - 120} onClose={() => useStore.setState({ selection: null })}>
       <h3><span>{P.name}</span><Del title="Rimuovi persona" onClick={removeSelection} /></h3>
+      <div className="poses" style={{ marginBottom: 6 }}>
+        {POSES.map((q) => <button key={q.id} className={`pose ${P.pose === q.id ? 'on' : ''}`} onClick={() => { snap(); const sn = eng()?.seatSnap(P.position[0], P.position[2], q.id, 0.5); up({ pose: q.id as PoseId, joints: poseJoints(q.id as PoseId), ...(sn ? { position: sn.position, rotationY: sn.rotationY } : { position: [P.position[0], 0, P.position[2]] }) }); }}><Svg d={POSE_ICONS[q.id]} vb="0 0 28 36" />{q.name}</button>)}
+      </div>
+      <div className="line"><span>Manichino</span><div className={`toggle ${manikin === id ? 'on' : ''}`} onClick={() => useStore.setState({ manikin: manikin === id ? null : id })} /></div>
       <div className="line num"><span title="Rapporto tra il lato illuminato e il lato in ombra del viso">Contrasto</span><b>{fc ? contrastLabel(fc.ratio) : 'volto al buio'}</b></div>
       {ex && (
         <div className="line num"><span title="Luce sul lato illuminato del viso, rispetto al diaframma della camera">Esposizione</span>
@@ -253,10 +258,10 @@ export function PersonCard({ id }: { id: string }) {
         <div className="k"><span>Schema luci</span></div>
         <div className="chips">{SCHEMES.map((q) => <button key={q.id} className="chip" onClick={() => applyScheme(id, q.id)}>{q.name}</button>)}</div>
       </div>
-      <div className="poses" style={{ marginBottom: 14 }}>
-        {POSES.map((q) => <button key={q.id} className={`pose ${P.pose === q.id ? 'on' : ''}`} onClick={() => { snap(); const sn = eng()?.seatSnap(P.position[0], P.position[2], q.id, 0.5); up({ pose: q.id as PoseId, joints: poseJoints(q.id as PoseId), ...(sn ? { position: sn.position, rotationY: sn.rotationY } : { position: [P.position[0], 0, P.position[2]] }) }); }}><Svg d={POSE_ICONS[q.id]} vb="0 0 28 36" />{q.name}</button>)}
-      </div>
       <button className="btn primary cr-open" onClick={() => useStore.setState({ creator: id })}>Crea il personaggio…</button>
+      <button className="more" onClick={() => setMore(!more)}>{more ? 'Meno ‹' : 'Più ›'}</button>
+      {more && (
+        <>
       <div className="row">
         <div className="k"><span>Persona</span></div>
         <div className="chips">{(['uomo', 'donna'] as const).map((f) => <button key={f} className={`chip ${(P.figure || 'uomo') === f ? 'on' : ''}`} onClick={() => { snap(); up({ figure: f }); }}>{f === 'uomo' ? 'Uomo' : 'Donna'}</button>)}</div>
@@ -273,7 +278,8 @@ export function PersonCard({ id }: { id: string }) {
         <div className="k"><span>Rotazione</span><b className="num">{Math.round(P.rotationY)}°</b></div>
         <input type="range" min={0} max={359} step={1} value={((P.rotationY % 360) + 360) % 360} onPointerDown={snap} onChange={(e) => up({ rotationY: +e.target.value })} />
       </div>
-      <div className="line"><span>Manichino</span><div className={`toggle ${manikin === id ? 'on' : ''}`} onClick={() => useStore.setState({ manikin: manikin === id ? null : id })} /></div>
+        </>
+      )}
       <div className="hint">{TOUCH ? "Trascina l'anello a terra per spostarla. Con Manichino acceso muovi le articolazioni." : "Trascina l'anello a terra per spostarla, rotella per girarla. Doppio clic sull'anello per muovere le articolazioni."}</div>
     </Pop>
   );
