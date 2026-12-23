@@ -56,6 +56,13 @@ function dequantize(scene: THREE.Object3D) {
     if (!g || seen.has(g)) return;
     seen.add(g);
     for (const k of Object.keys(g.attributes)) if (k !== 'skinIndex') g.setAttribute(k, flat(g.attributes[k]));
+    // il path tracer vuole il colore per vertice a quattro numeri
+    const c = g.attributes.color;
+    if (c && c.itemSize === 3) {
+      const out = new Float32Array(c.count * 4).fill(1);
+      for (let i = 0; i < c.count; i++) { out[i * 4] = c.getX(i); out[i * 4 + 1] = c.getY(i); out[i * 4 + 2] = c.getZ(i); }
+      g.setAttribute('color', new THREE.BufferAttribute(out, 4));
+    }
     for (const k of Object.keys(g.morphAttributes) as (keyof typeof g.morphAttributes)[]) g.morphAttributes[k] = g.morphAttributes[k]!.map(flat) as any;
   });
 }

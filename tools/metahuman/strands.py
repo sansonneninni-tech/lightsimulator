@@ -67,9 +67,9 @@ def seed(mask,n):
   m=mask[I].mean(1); k=m>.08; ti=I[k]; ar=np.linalg.norm(np.cross(P[ti[:,1]]-P[ti[:,0]],P[ti[:,2]]-P[ti[:,0]]),axis=1)*m[k]; t=ti[rng.choice(len(ti),n,p=ar/ar.sum())]
   a=rng.random((n,2)); a[a.sum(1)>1]=1-a[a.sum(1)>1]; b=np.c_[1-a.sum(1),a]; nr=(nn[t]*b[...,None]).sum(1); return (P[t]*b[...,None]).sum(1),nr/np.linalg.norm(nr,axis=1,keepdims=True)
 parts=[(V,NO,C,F)]
-X,nr=seed(brow,620); sd=np.sign(X[:,0]); ax=np.abs(X[:,0]); lo_,hi_=np.percentile(ax,[3,97]); g=np.clip((ax-lo_)/(hi_-lo_),0,1)
+X,nr=seed(brow,520); sd=np.sign(X[:,0]); ax=np.abs(X[:,0]); lo_,hi_=np.percentile(ax,[3,97]); g=np.clip((ax-lo_)/(hi_-lo_),0,1)
 dr=np.c_[sd*(.35+.65*np.clip(g*2.2,0,1)),.95-1.25*g,np.zeros(len(X))]+rng.normal(size=(len(X),3))*.13; dr-=nr*(dr*nr).sum(1,keepdims=True); dr/=np.linalg.norm(dr,axis=1,keepdims=True)
-v,o,f_=hairs(X,dr,nr,rng.uniform(.005,.0085,len(X))*(1-.35*g),-nr*.10+np.c_[np.zeros(len(X)),-.05*np.ones(len(X)),np.zeros(len(X))],.00016); parts.append((v,o,np.full_like(v,.38),f_))
+v,o,f_=hairs(X,dr,nr,rng.uniform(.005,.0085,len(X))*(1-.35*g),-nr*.10+np.c_[np.zeros(len(X)),-.05*np.ones(len(X)),np.zeros(len(X))],.00012); parts.append((v,o,np.full_like(v,.3),f_))
 LA=np.fromfile(W+'ada-6-pos.bin',np.float32).reshape(-1,3).astype(float)+np.fromfile(w+'-6-d.bin',np.float32).reshape(-1,3); dl,_=cKDTree(P).query(LA); R=LA[(dl<.0008)]
 for sg in (1,-1):
   E=R[np.sign(R[:,0])==sg]; cx_=np.median(E[:,0]); hw=np.ptp(E[:,0])/2; my=np.interp(E[:,0],np.sort(E[:,0])[[0,-1]],[np.median(E[:,1])]*2)
