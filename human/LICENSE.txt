@@ -1,3 +1,11 @@
 Personaggi: modello base, bersagli di forma, scheletro, capelli, abiti, occhi e pelli da MakeHuman 1.x
 (makehumancommunity/makehuman, makehuman-assets). Gli asset di MakeHuman sono rilasciati CC0 1.0.
 Convertiti con tools/makehuman/convert.py; loghi rimossi dagli abiti con tools/makehuman/delogo.py.
+
+Personaggi realistici (cartelle mh e mh-*):
+- Volti, mani, capelli corti e occhi: derivati da MetaHuman (Epic Games), usati secondo la licenza MetaHuman. Vietato usarli per addestrare intelligenze artificiali.
+- Forma del viso: modello GNM di Google, Apache 2.0.
+- Corpi: modello MHR di Meta, Apache 2.0.
+- Scarpe da ginnastica: "Materials Variants Shoe" di Shopify, Creative Commons Attribution 4.0 (https://creativecommons.org/licenses/by/4.0/); marchio rimosso, geometria e texture adattate.
+- Alcune scarpe e il cappello: MakeHuman, CC0 1.0.
+- Vestiti, capelli lunghi e texture dei tessuti: creati per questo progetto con tools/metahuman.
