@@ -10,6 +10,9 @@ unit=lambda v:v/np.maximum(np.linalg.norm(v,axis=-1,keepdims=True),1e-9)
 RIG={}
 for b in ('ada','bo','bruce'):
   m=json.load(open(A+b+'.json')); RIG[b]=dict(B={k:np.array(v).reshape(4,4).T for k,v in m['bones'].items()},parts=m['parts'])
+import os,pickle
+RIG['ada0'],RIG['bruce0']=RIG['ada'],RIG['bruce']; NEW=pickle.load(open(W+'ossa.pkl','rb')) if os.path.exists(W+'ossa.pkl') else {}
+for b in NEW: RIG[b]=dict(B=NEW[b]['B'],parts=RIG[b]['parts'])   # corpo dalla scansione, con le ossa spostate dentro (ossa.py)
 jp=lambda b,n:RIG[b]['B'][n][:3,3]
 SEG=['torso']+[s+x for x in ('_l','_r') for s in ('arm','fore','hand','thigh','calf','foot')]
 END={'arm':('upperarm','lowerarm'),'fore':('lowerarm','hand'),'thigh':('thigh','calf'),'calf':('calf','foot'),'foot':('foot','ball')}
@@ -32,7 +35,7 @@ def segof(j):
   return 'torso'
 def load(b,i):
   r=lambda k,t,n:np.fromfile(f'{A}{b}{i}-{k}',t).reshape(-1,n); p=RIG[b]['parts'][i]
-  o=dict(P=r('p.f',np.float32,3).astype(float),N=r('n.f',np.float32,3).astype(float),U=r('u.f',np.float32,2).astype(float),I=r('i.u',np.uint32,3).astype(int),J=r('j.u',np.uint32,4).astype(int),W=r('w.f',np.float32,4).astype(float),names=p['joints'],rig=b)
+  o=dict(P=r('p.f',np.float32,3).astype(float),N=r('n.f',np.float32,3).astype(float),U=r('u.f',np.float32,2).astype(float),I=r('i.u',np.uint32,3).astype(int),J=r('j.u',np.uint32,4).astype(int),W=r('w.f',np.float32,4).astype(float),names=p['joints'],rig=b if b=='bo' else b+'0')
   S=np.zeros((len(o['P']),len(SEG))); si=np.array([SEG.index(segof(n)) for n in o['names']])
   for k in range(4): np.add.at(S,(np.arange(len(S)),si[o['J'][:,k]]),o['W'][:,k])
   o['S']=S/S.sum(1,keepdims=True); return o
@@ -74,13 +77,19 @@ def loadmk(sex):
   S=np.zeros((len(P),len(SEG))); si=np.array([SEG.index(segof(n)) for n in un])
   for k in range(4): np.add.at(S,(np.arange(len(P)),si[g['J'][:,k]]),g['W'][:,k])
   g['S']=S/S.sum(1,keepdims=True); g['names']=un; return g
-MK={x:loadmk(x) for x in('donna','uomo')}; SX={'ada':'donna','bo':'uomo','bruce':'uomo'}
-BO=load('bo',2); CL={'ada':[load('ada',0),load('ada',1)],'bruce':[load('bruce',0),load('bruce',1)],'bo':[load('bo',0),load('bo',1)]}; SK={'ada':[load('ada',2)],'bo':[BO],'bruce':[load('bruce',3)]}
-RT={'mk-donna':{},'mk-uomo':{},'ada':{},'bo':{},'bruce':{}}
+MK={x:loadmk(x) for x in('donna','uomo')}; SX={'ada0':'donna','bo':'uomo','bruce0':'uomo'}
+BO=load('bo',2); CL={'ada0':[load('ada',0),load('ada',1)],'bruce0':[load('bruce',0),load('bruce',1)],'bo':[load('bo',0),load('bo',1)]}; SK={'ada0':[load('ada',2)],'bo':[BO],'bruce0':[load('bruce',3)]}
+RT={'mk-donna':{},'mk-uomo':{},'ada0':{},'bo':{},'bruce0':{},'ada':{},'bruce':{}}
+def scan(b):
+  q=NEW[b]; g=dict(P=q['P'],U=q['P'][:,:2]*0,I=q['I'],J=q['J'],W=q['W'],names=q['names'],rig=b); S=np.zeros((len(g['P']),len(SEG))); si=np.array([SEG.index(segof(n)) for n in g['names']])
+  for k in range(4): np.add.at(S,(np.arange(len(S)),si[g['J'][:,k]]),g['W'][:,k])
+  g['S']=S; return g
+SC={b:scan(b) for b in NEW}
 for s in SEG:
   if s.startswith(('hand','foot')): continue
   for x in MK: RT['mk-'+x][s]=blur(table('mk-'+x,[MK[x]],s)[0],1)
-  for b in ('ada','bo','bruce'):
+  for b in SC: RT[b][s]=blur(table(b,[SC[b]],s)[0],1)
+  for b in ('ada0','bo','bruce0'):
     m='mk-'+SX[b]; R=RT[m][s]; k=(FR[b][s][4]/FR[m][s][4]+FR[b]['torso'][4]/FR[m]['torso'][4])/2; X=R*k
     c=table(b,SK[b],s)  # dove la pelle vera del MetaHuman esiste, il raggio è il suo
     if c is not None:
@@ -89,7 +98,7 @@ for s in SEG:
     if c is not None:
       C,far=c; C=blur(C,1)-.005; X=np.minimum(X,np.where(far,9,C))
     X=blur(X,2)
-    if s.startswith('arm') and b=='bruce':  # niente strozzature a metà braccio: dove i dati veri mancano il profilo resta teso tra spalla e gomito
+    if s.startswith('arm') and b=='bruce0':  # niente strozzature a metà braccio: dove i dati veri mancano il profilo resta teso tra spalla e gomito
       n=len(X); u=np.arange(n)
       for q in range(X.shape[1]):
         H=[]
@@ -176,16 +185,21 @@ def snap(P,N,g,QP,QN,band):
   # appoggia la pelle nuova su quella vera (collo, polsi) e la sfuma più in là
   d,j=cKDTree(QP).query(P); h=((QP[j]-P)*QN[j]).sum(1); lat=np.sqrt(np.maximum(d**2-h**2,0)); w=np.exp(-(lat/band)**2)*np.clip(1-(d-.05)/.03,0,1); return P+QN[j]*((h-.0006)*w)[:,None],(lat<.004)&(d<.03),w,j
 def body(sex,b):
-  g=MK[sex]; P=fit(g,b,True); wid=weld(g['P']); P=relax(g['P']*0+P,P,g['I'],wid,1)
-  k=~((g['S'][:,[SEG.index('hand_l'),SEG.index('hand_r')]].sum(1)>.65)); ft=g['S'][:,[SEG.index('foot_l'),SEG.index('foot_r')]].sum(1)<.6; ft|=(P[:,1]>jp(b,'foot_l')[1]-.055)&(np.abs(P[:,2]-jp(b,'foot_l')[2])<.085); keep=((k&ft)[g['I']].all(1))&(P[g['I']][...,1].max(1)<jp(b,'neck_01')[1]+.05); g={**g,'P':P}; g=compact(g,keep)
-  # smussa: la superficie sotto l'intimo resta liscia
-  wid=weld(g['P']); P=g['P']; M,dg=adj(wid[g['I']],wid.max()+1); X=np.zeros((wid.max()+1,3)); c=np.bincount(wid)[:,None]; np.add.at(X,wid,P); X/=c; crot=jp(b,'thigh_l')[1]; low=np.exp(-((X[:,1]-crot+.03)/.075)**2)*(np.abs(X[:,0])<.11); tb=(X[:,1]-jp(b,'pelvis')[1])/FR[b]['torso'][4]; ch=np.exp(-((tb-.62)/.16)**2)*(X[:,2]>jp(b,'pelvis')[2]); wt=np.clip(low+.45*ch,0,1)[:,None]
-  for it in range(26): X=X+(((M@X)/dg-X)*.6)*wt*(1 if it%2==0 else (1 if sex=='uomo' else .3))
+  g=dict(SC[b]); P=g['P']; ank=max(jp(b,'foot_l')[1],0)
+  k=g['S'][:,[SEG.index('hand_l'),SEG.index('hand_r')]].sum(1)<.55; ft=(g['S'][:,[SEG.index('foot_l'),SEG.index('foot_r')]].sum(1)<.6)|((P[:,1]>jp(b,'foot_l')[1]-.055)&(np.abs(P[:,2]-jp(b,'foot_l')[2])<.085)); keep=((k&ft)[g['I']].all(1))&(P[g['I']][...,1].max(1)<jp(b,'neck_01')[1]+.05); g=compact(g,keep)
+  # sotto l'intimo la superficie resta liscia
+  P=g['P']; wid=weld(P); M,dg=adj(wid[g['I']],wid.max()+1); X=np.zeros((wid.max()+1,3)); X[wid]=P; crot=jp(b,'thigh_l')[1]; wt=(np.exp(-((X[:,1]-crot+.05)/.06)**2)*(np.abs(X[:,0])<.07))[:,None]
+  for it in range(24): X=X+(((M@X)/dg-X)*.6)*wt
   g['P']=X[wid]; g=subdiv(g); wid=weld(g['P']); N=normals(g['P'],g['I'],wid)
-  F=np.fromfile(W+f'{b}-fin-pos.bin',np.float32).reshape(-1,3).astype(float); FI=np.fromfile(W+f'{b}-0-idx.bin',np.uint32).reshape(-1,3).astype(int) ; FN=normals(F,FI,weld(F)); m=F[:,1]<jp(b,'neck_01')[1]+.07
-  P,o1,w1,j1=snap(g['P'],N,g,F[m],FN[m],.045); hd=SK[b][0]; hs=hd['S'][:,[SEG.index(x) for x in('hand_l','hand_r','fore_l','fore_r')]].sum(1)>.5; HN=normals(hd['P'],hd['I'],weld(hd['P'])); arm=g['S'][:,[SEG.index(x) for x in('fore_l','fore_r','hand_l','hand_r')]].sum(1)>.5; P2,o2,w2,j2=snap(P,N,g,hd['P'][hs],HN[hs],.03); P=np.where(arm[:,None],P2,P); g['P']=P
-  # piedi di Bo
-  s=[SEG.index('foot_l'),SEG.index('foot_r')]; ft=BO['S'][:,s].sum(1); fg={**BO,'P':fit(BO,b)}; fg=compact(fg,(ft[BO['I']]>.5).all(1))
+  F=np.fromfile(W+f'{b}-fin-pos.bin',np.float32).reshape(-1,3).astype(float); FI=np.fromfile(W+f'{b}-0-idx.bin',np.uint32).reshape(-1,3).astype(int); FN=normals(F,FI,weld(F)); m=F[:,1]<jp(b,'neck_01')[1]+.07
+  P,o1,w1,j1=snap(g['P'],N,g,F[m],FN[m],.045); hd=SK[b+'0'][0]; HP=hd['P'].copy()
+  for x in('l','r'):  # le mani MetaHuman sui polsi della scansione
+    s,R,t=NEW[b]['hand']['hand_'+x]; q=(hd['P'][:,0]>0)==(x=='l'); HP[q]=s*hd['P'][q]@R.T+t
+  NEW[b]['HP']=HP; hs=hd['S'][:,[SEG.index(x) for x in('hand_l','hand_r')]].sum(1)>.5; hs|=np.array([min(np.linalg.norm(p-jp(b,'hand_l')),np.linalg.norm(p-jp(b,'hand_r')))<.05 for p in HP]); HN=normals(HP,hd['I'],weld(HP)); arm=g['S'][:,[SEG.index(x) for x in('fore_l','fore_r','hand_l','hand_r')]].sum(1)>.5; P2,o2,w2,j2=snap(P,N,g,HP[hs],HN[hs],.03); P=np.where(arm[:,None],P2,P); g['P']=P
+  # piedi di Bo, come li ha messi ossa.py
+  s=[SEG.index('foot_l'),SEG.index('foot_r')]; ft=BO['S'][:,s].sum(1); Q=BO['P'].copy()
+  for x in('_l','_r'): sc,R,t=NEW[b]['foot'][x]; q=(Q[:,0]>0)==(x=='_l'); Q[q]=sc*BO['P'][q]@R.T+t
+  fg={**BO,'P':Q}; fg=compact(fg,(ft[BO['I']]>.5).all(1))
   # caviglia: la gamba si stringe attorno al bordo del piede e ci finisce dentro, senza gradini né fessure
   P=g['P']; Fp=fg['P']; fw=weld(Fp); e=np.sort(np.concatenate([fw[fg['I']][:,q] for q in([0,1],[1,2],[2,0])]),1); u,c=np.unique(e,axis=0,return_counts=True); be=np.unique(u[c==1]); rep=np.zeros((fw.max()+1,3)); rep[fw]=Fp; R=rep[be]
   for sg in(1,-1):
@@ -260,7 +274,7 @@ def finish(n,sex,c,g1,P):
   if n in('maglietta','camicia','camicia-corta','blazer'):  # sotto maniche e spalle la pelle non deve spuntare quando il braccio si alza
     sh=jp(b,'upperarm_l'); nk=jp(b,'neck_01'); ax=np.abs(BP[:,0]); al=np.maximum(loc(b,'arm_l',BP)[0]*(BP[:,0]>0),loc(b,'arm_r',BP)[0]*(BP[:,0]<0)); fo=np.maximum(loc(b,'fore_l',BP)[0]*(BP[:,0]>.2),loc(b,'fore_r',BP)[0]*(BP[:,0]<-.2)); arm=g['S'][:,[SEG.index(q+x) for q in('arm','fore','hand') for x in('_l','_r')]].sum(1)
     bust=(arm<.5)&(BP[:,1]>P[:,1].min()+.06)&((BP[:,1]<nk[1]-.16)|((ax>sh[0]*.72)&(BP[:,1]<nk[1]+.02))); hand=g['S'][:,[SEG.index('hand_l'),SEG.index('hand_r')]].sum(1)
-    slv=(arm>=.5)&(hand<.1)&((fo<.7) if n in('camicia','blazer') else (al<.42)); m[:len(BP)]|=bust|slv
+    slv=(arm>=.5)&(hand<.1)&((fo<.7) if n in('camicia','blazer') else (al<.64)); m[:len(BP)]|=bust|slv
   if 'gonna' in n: hem=P[:,1].min(); arm=np.r_[g['S'][:,[SEG.index(q+x) for q in('arm','fore','hand') for x in('_l','_r')]].sum(1),np.zeros(len(FB))]; m|=(AP[:,1]>hem+.13)&(AP[:,1]<P[:,1].max()-.02)&(arm<.3)
   vm=np.zeros(len(VP),bool); vm[vl]=cover(P,g1['I'],wd,VP[vl],VN[vl],.02,.03)&(VP[vl][:,1]<jp(b,'neck_01')[1]+.01); g1={**g1,'mask':np.packbits(m[:len(BP)],bitorder='little').tobytes()+np.packbits(m[len(BP):],bitorder='little').tobytes()+np.packbits(vm,bitorder='little').tobytes()}; return write(n,sex,g1,P)
 if __name__=='__main__':

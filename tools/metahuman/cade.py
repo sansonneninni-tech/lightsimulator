@@ -1,0 +1,97 @@
+# sartoria: i pannelli del cartamodello si cuciono piano attorno al corpo a braccia aperte, poi il corpo abbassa le
+# braccia e la stoffa cade col suo peso. uso: python3 cade.py <donna|uomo> <capo> [capi già indossati, dal più interno]
+import numpy as np,pickle,json,sys,time
+from numba import njit,prange
+from scipy.spatial import cKDTree
+from scipy.spatial.transform import Rotation as Ro, Slerp
+W='/tmp/work/sarto/'; unit=lambda v:v/np.maximum(np.linalg.norm(v,axis=-1,keepdims=True),1e-12)
+STOFFA=dict(maglietta=dict(ben=3e-5,off=.0035,alza=.07),pantaloni=dict(ben=4e-6,off=.005,alza=0.),camicia=dict(ben=8e-6,off=.004,alza=.07),felpa=dict(ben=3e-6,off=.006,alza=.07),gonna=dict(ben=1e-5,off=.004,alza=0.))
+def corpo(sex):
+    b={'donna':'ada','uomo':'bruce'}[sex]; N=pickle.load(open('/tmp/work/ossa.pkl','rb'))[b]; R=json.load(open('/tmp/work/pose.json'))[sex+'-piedi']['r']; J0=np.array([N['B'][n][:3,3] for n in N['names']])
+    M=np.array([np.array(R[n]).reshape(4,4).T for n in N['names']]); s=np.linalg.norm(M[0][:3,0]); M[:,:3]/=s; M[:,:3,3]-=(M[0]@np.r_[J0[0],1])[:3]-J0[0]  # bacino fermo
+    P0=N['P']; ix=N['J']; wt=N['W']; rot=[Slerp([0,1],Ro.from_matrix(np.stack([np.eye(3),m[:3,:3]]))) for m in M]; J1=np.array([(m@np.r_[j,1])[:3] for m,j in zip(M,J0)]); F=N['I']
+    def pose(t):
+        Rt=np.stack([r(t).as_matrix() for r in rot]); T=(1-t)*J0+t*J1-np.einsum('nij,nj->ni',Rt,J0); X=np.zeros_like(P0)
+        for k in range(4): X+=wt[:,k:k+1]*(np.einsum('nij,nj->ni',Rt[ix[:,k]],P0)+T[ix[:,k]])
+        return X
+    return pose,F,N,(rot,J0,J1)
+def scarpa(sex,N,pose_=None):  # la scarpa bassa, per far cadere il fondo gamba fuori dal tallone
+    import gzip
+    b=gzip.decompress(open(f'/tmp/work/out/{sex}-ballerine.capo','rb').read()); hl=int.from_bytes(b[:4],'little'); h=json.loads(b[4:4+hl]); n=h['n']; q=np.frombuffer(b,'<u2',n*3,4+hl).reshape(3,n).T/65535; P=np.array(h['lo'])+q*(np.array(h['hi'])-h['lo']); at=4+hl+-(-n*6//4)*4+n*4; I=np.cumsum(np.frombuffer(b,'<i4',h['t']*3,at)).reshape(-1,3); return P,I
+def normali(P,F):
+    n=np.zeros_like(P); f=np.cross(P[F[:,1]]-P[F[:,0]],P[F[:,2]]-P[F[:,0]])
+    for k in range(3): np.add.at(n,F[:,k],f)
+    return unit(n)
+def colora(E,n):  # gruppi di vincoli senza punti in comune: si risolvono in parallelo e senza ordine
+    col=np.zeros(len(E),int); used=[set() for _ in range(n)]
+    for i,(a,b) in enumerate(E.tolist()):
+        c=0
+        while c in used[a] or c in used[b]: c+=1
+        col[i]=c; used[a].add(c); used[b].add(c)
+    o=np.argsort(col,kind='stable'); return o,np.r_[0,np.cumsum(np.bincount(col))]
+@njit(cache=True,fastmath=True)
+def passo(X,V,w,E,L,c,Q,N,H,fr,g,dt,sub,damp,vmax):
+    n=len(X); P=X.copy()
+    for _ in range(sub):
+        for i in range(n):
+            V[i,1]-=g*dt; s=np.sqrt(V[i,0]**2+V[i,1]**2+V[i,2]**2); k=damp*(vmax/s if s>vmax else 1.)
+            for d in range(3): V[i,d]*=k; P[i,d]=X[i,d]; X[i,d]+=V[i,d]*dt
+        for e in range(len(E)):
+            a,b=E[e,0],E[e,1]; dx,dy,dz=X[a,0]-X[b,0],X[a,1]-X[b,1],X[a,2]-X[b,2]; l=np.sqrt(dx*dx+dy*dy+dz*dz)+1e-12; C=l-L[e]
+            if c[e]<0 and C>0: continue   # solo distanza minima
+            q=C/((w[a]+w[b])+abs(c[e])/(dt*dt))/l; X[a,0]-=dx*q*w[a];X[a,1]-=dy*q*w[a];X[a,2]-=dz*q*w[a];X[b,0]+=dx*q*w[b];X[b,1]+=dy*q*w[b];X[b,2]+=dz*q*w[b]
+        for i in range(n):
+            h=(X[i,0]-Q[i,0])*N[i,0]+(X[i,1]-Q[i,1])*N[i,1]+(X[i,2]-Q[i,2])*N[i,2]-H[i]
+            if h<0:
+                h=max(h,-.004)
+                for d in range(3): X[i,d]-=h*N[i,d]
+                mx,my,mz=X[i,0]-P[i,0],X[i,1]-P[i,1],X[i,2]-P[i,2]; mn=mx*N[i,0]+my*N[i,1]+mz*N[i,2]; tx,ty,tz=mx-mn*N[i,0],my-mn*N[i,1],mz-mn*N[i,2]; tl=np.sqrt(tx*tx+ty*ty+tz*tz)+1e-12; k=min(1.,fr*(-h+1e-5)/tl); X[i,0]-=tx*k;X[i,1]-=ty*k;X[i,2]-=tz*k
+        for i in range(n):
+            for d in range(3): V[i,d]=(X[i,d]-P[i,d])/dt
+def indossa(sex,capo,sotto=(),log=True,T=(90,40,60,90)):
+    t0=time.time(); D=pickle.load(open(W+f'{sex}_{capo}.pkl','rb')); S=STOFFA[capo]; pose,BF,N,(rot,J0_,J1_)=corpo(sex); zc=np.mean([N['B'][k][2,3] for k in('pelvis','neck_01')])+.012
+    V0=D['V']/100+[0,S['alza'],zc]; F=D['F']; glob=D['glob']; U=D['U']/100; n=len(V0); nomi=np.array(D['nomi'])[D['lab']]; side=np.where(V0[:,2]>zc,1.,-1.)
+    pg=np.char.startswith(nomi,'pant')
+    if pg.any():  # le gambe dei pannelli seguono l'asse della gamba vera
+        q=lambda k,x:N['B'][k+x][:3,3]
+        for x,sg in(('_l',1),('_r',-1)):
+            k=np.where(pg&(np.char.endswith(nomi,x)))[0]; y=V0[k,1]; J=np.array([q('foot',x),q('calf',x),q('thigh',x)]); J=J[np.argsort(J[:,1])]; ax=np.interp(y,J[:,1],J[:,0]); ce=np.zeros(len(k)); ys=np.arange(y.min(),y.max()+.02,.02); m=[]
+            for t in ys: r=V0[k][np.abs(y-t)<.02][:,0]; m.append((r.min()+r.max())/2 if len(r) else m[-1])
+            cr=q('thigh',x)[1]-.08; b=np.clip((cr-y)/.12,0,1); V0[k,0]+=(ax-np.interp(y,ys,m))*b
+    ed=lambda F:np.unique(np.sort(np.concatenate([F[:,[0,1]],F[:,[1,2]],F[:,[2,0]]]),1),axis=0); E=ed(F); L=np.linalg.norm(U[E[:,0]]-U[E[:,1]],axis=1)
+    # piega: vertici opposti di due facce vicine
+    d={}
+    for f in F.tolist():
+        for a,b,c in((0,1,2),(1,2,0),(2,0,1)): d.setdefault((min(f[a],f[b]),max(f[a],f[b])),[]).append(f[c])
+    B=np.array([v for v in d.values() if len(v)==2]); LB=np.linalg.norm(U[B[:,0]]-U[B[:,1]],axis=1)
+    se=D['S']; L0=np.linalg.norm(V0[se[:,0]]-V0[se[:,1]],axis=1); C=np.concatenate([E,B,se]); R=np.concatenate([L,LB,L0]); co=np.concatenate([np.full(len(E),1e-8),np.full(len(B),S['ben']),np.full(len(se),1e-9)])
+    o,_=colora(C,n); inv=np.argsort(o); C=C[o].astype(np.int64); R=R[o]; co=co[o]; si=inv[len(E)+len(B):]
+    X=V0.copy(); Ve=np.zeros_like(X); w=np.ones(n); wb=np.char.startswith(nomi,'wb')
+    if wb.any():  # la cintura stringe poco sulla vita
+        k=inv[:len(E)][wb[E].all(1)]; R[k]*=.985
+    kz=np.where(side>0,1.,0.); kk=np.c_[V0,kz]; sp=cKDTree(kk).query(kk*[-1,1,1,1])[1]
+    tot=sum(T); dt=1/600; sotto_=[pickle.load(open(W+f'{sex}_{c}_fatto.pkl','rb')) for c in sotto]
+    ft=(N['W']*np.isin(N['J'],[k for k,z in enumerate(N['names']) if z.startswith(('foot','ball'))])).sum(1)>.5; ok=np.r_[~ft if pg.any() else np.ones(len(ft),bool),np.ones(sum(len(c['X1']) for c in sotto_),bool)]
+    sc=scarpa(sex,N) if pg.any() else None
+    for i in range(tot):
+        a=min(1,(i+1)/(T[0]*.8)); a=a*a*(3-2*a); R[si]=L0*(1-a); u=np.clip((i-T[0]-T[1])/T[2],0,1); u=u*u*(3-2*u)
+        if i in(0,T[0]) or 0<u<1 or i==T[0]+T[1]+T[2]:
+            P=pose(u); Bn=normali(P,BF); Ps=[P]+[c['X1'] if u>=1 else c['X0']*(1-u)+c['X1']*u for c in sotto_]; Ns=[Bn]+[normali(q,c['F']) for q,c in zip(Ps[1:],sotto_)]; BP=np.concatenate(Ps); BN=np.concatenate(Ns); BP,BN=BP[ok],BN[ok]
+            if sc and i>=T[0]:
+                SP=sc[0].copy(); SN=normali(SP,sc[1])
+                for x,sg in(('_l',1),('_r',-1)): k=N['names'].index('foot'+x); m=sg*sc[0][:,0]>0; Rk=rot[k](u).as_matrix(); SP[m]=(sc[0][m]-J0_[k])@Rk.T+(1-u)*J0_[k]+u*J1_[k]; SN[m]=SN[m]@Rk.T
+                ax_=np.where((SP[:,0]>0)[:,None],J0_[N['names'].index('foot_l')]*(1-u)+u*J1_[N['names'].index('foot_l')],J0_[N['names'].index('foot_r')]*(1-u)+u*J1_[N['names'].index('foot_r')]); k=(SP[:,2]<ax_[:,2]+.015)&(((SP-ax_)*[1,0,1]*SN).sum(1)>.004)&(np.abs(SN[:,1])<.6); SP,SN=SP[k],SN[k]
+                BP=np.concatenate([BP,SP]); BN=np.concatenate([BN,SN])
+            tr=cKDTree(BP)
+        dd,j=tr.query(X,k=4,workers=4); ww=1/(dd+.002)**2; ww/=ww.sum(1,keepdims=True); Q=(BP[j]*ww[...,None]).sum(1); Nn=unit((BN[j]*ww[...,None]).sum(1)); H=np.full(n,S['off'])
+        gr=0. if i<T[0]*.85 else 9.8; passo(X,Ve,w,C,R,co,Q,Nn,H,.35 if i<T[0] else .55,gr,dt,14,.90 if i<T[0] else (.985 if i<tot-45 else .95),2.5 if i<T[0] else 4.)
+        if i<T[0]+T[1]+T[2]:  # sinistra e destra si muovono insieme: il capo non scivola su una spalla
+            D_=X-V0; X=X+.12*(D_[sp]*[-1,1,1]-D_)
+        if i==T[0]+T[1]-1: X0=X.copy()
+        if log and (i%40==39 or i==tot-1): g=np.linalg.norm(X[se[:,0]]-X[se[:,1]],axis=1); l=np.linalg.norm(X[E[:,0]]-X[E[:,1]],axis=1)/L; print(i,'s',round(time.time()-t0,1),'cucitura mm',(g.max()*1000).round(1),'stiramento',np.percentile(l,[1,50,99]).round(2),'mm/s',(np.linalg.norm(Ve,axis=1).mean()*1000).round(1),'y',X[:,1].min().round(3),X[:,1].max().round(3),flush=True)
+    def salda(X): Y=np.zeros((glob.max()+1,3)); np.add.at(Y,glob,X); return Y/np.maximum(np.bincount(glob),1)[:,None]
+    G=glob[F]; k=(G[:,0]!=G[:,1])&(G[:,1]!=G[:,2])&(G[:,2]!=G[:,0]); r=dict(X0=salda(X0),X1=salda(X),F=G[k],Fu=F[k],U=U,glob=glob,lab=D['lab'],nomi=D['nomi'],P0=pose(0),P1=pose(1),BF=BF)
+    c=r['X1'][r['F']]; fn=np.cross(c[:,1]-c[:,0],c[:,2]-c[:,0]); m=c.mean(1); _,j=cKDTree(r['P1']).query(m); 
+    if ((m-r['P1'][j])*fn).sum(1).mean()<0: r['F']=r['F'][:,::-1]; r['Fu']=r['Fu'][:,::-1]
+    pickle.dump(r,open(W+f'{sex}_{capo}_fatto.pkl','wb')); return r
+if __name__=='__main__': indossa(sys.argv[1],sys.argv[2],sys.argv[3:])

@@ -23,7 +23,7 @@ P=(np.fromfile(W+f'{base}-0-pos.bin',np.float32)+np.fromfile(w+'-0-d.bin',np.flo
 _,wid=np.unique(np.round(P,6),axis=0,return_inverse=True); wid=wid.ravel(); nn=np.zeros((wid.max()+1,3)); fn=np.cross(P[I[:,1]]-P[I[:,0]],P[I[:,2]]-P[I[:,0]])
 for k in range(3): np.add.at(nn,wid[I[:,k]],fn)
 nn/=np.maximum(np.linalg.norm(nn,axis=1,keepdims=True),1e-12); nn=nn[wid]
-J=json.load(open(W+base+'-meta.json'))['J']; up=P[P[:,1]>J['FACIAL_L_EyelidUpperA'][1]+.03]; eye=J['FACIAL_L_EyelidUpperA'][1]+(np.fromfile(w+'-3-d.bin',np.float32).reshape(-1,3)[:,1].mean()); top=P[:,1].max(); K=(top-eye)/.113
+J=json.load(open(W+base+'-meta.json'))['J']; eye=J['FACIAL_L_EyelidUpperA'][1]+(np.fromfile(w+'-3-d.bin',np.float32).reshape(-1,3)[:,1].mean()); up=P[P[:,1]>eye+.03]; top=P[:,1].max(); K=(top-eye)/.113
 cz=(up[:,2].max()+up[:,2].min())/2; hr=(up[:,2].max()-up[:,2].min())/2; hx=np.abs(up[:,0]).max()
 def hairline(P,men=sex=='uomo'):
   f=np.clip((P[:,2]-cz)/hr,-1,1); v=[-.055,-.045,-.012,-.004,.028,.056,.064,.066]
@@ -112,7 +112,7 @@ def lashes():
       X=B[cKDTree(B).query(X)[1]]*.35+X*.65+rng.normal(size=(n_,3))*np.array([.0001,.00008,.0002]); lat=(X[:,0]-cx_)/hw; d=unit(np.c_[lat*.62,np.full(n_,-.10 if up>0 else -.42),np.ones(n_)]+rng.normal(size=(n_,3))*.045); ln=((.0098 if sex=='donna' else .0070) if up>0 else .0040)*(1-.45*np.clip(np.abs(lat-.25*sg),0,1)**1.5)*rng.uniform(.75,1.05,n_); c=X.copy(); q=[c.copy()]
       for s in range(st): d=unit(d+[0,(.30 if up>0 else .02),-.03]); c=c+d*ln[:,None]/st; q.append(c.copy())
       QQ.append(np.stack(q,1)); OO.append(np.tile(unit(np.array([0,.75*up,.65])),(n_,st+1,1)))
-  Q=np.concatenate(QQ); O=np.concatenate(OO); save('ciglia',Q,O,np.full(len(Q),.15),np.full(len(Q),.00008)); print('ciglia',len(Q))
+  Q=np.concatenate(QQ); O=np.concatenate(OO); save('ciglia',Q,O,np.full(len(Q),.15),np.full(len(Q),.00006)); print('ciglia',len(Q))
 def beard():
   # barba e baffi pelo per pelo: più lunga sul mento, corta sulle guance, i baffi scendono di lato verso gli angoli della bocca.
   # la lunghezza è quella massima: l'app la accorcia con il cursore

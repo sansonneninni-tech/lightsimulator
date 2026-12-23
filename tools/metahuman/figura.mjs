@@ -29,4 +29,23 @@ for(const n of root.listNodes()){const sk=n.getSkin(),me=n.getMesh();if(!sk||!me
  J.forEach((j,i)=>{if(!keep[i])sk.removeJoint(j)});sk.setInverseBindMatrices(doc.createAccessor().setType('MAT4').setArray(new Float32Array(nI)).setBuffer(root.listBuffers()[0]));
  J.forEach((j,i)=>{if(!keep[i]&&!j.isDisposed()){for(const c of j.listChildren())if(!c.isDisposed()&&MAIN.test(c.getName()))console.log('attenzione',j.getName(),c.getName());}});J.forEach((j,i)=>{if(!keep[i])j.dispose()});
 }
+// scheletro spostato dentro il corpo della scansione (ossa.py): il viso resta dov'è, le mani seguono i polsi
+if(process.argv[5]){
+ const {Matrix4,Vector3}=await import('three'); const O=JSON.parse(fs.readFileSync(process.argv[5])),mat=a=>new Matrix4().fromArray(a),bones=Object.fromEntries(Object.entries(O.bones).map(([k,v])=>[k,mat(v)])),world=new Map();
+ const jobs=[]; for(const n of root.listNodes()){const sk=n.getSkin(),me=n.getMesh();if(!sk||!me)continue;const ib=sk.getInverseBindMatrices();jobs.push({sk,me,J:sk.listJoints(),G:sk.listJoints().map((j,i)=>mat(j.getWorldMatrix()).multiply(mat(ib.getElement(i,[]))))});}
+ const walk=(n,up)=>{const nm=n.getName().toLowerCase(),b=bones[nm],w=b?b.clone():up.clone().multiply(mat(n.getMatrix()));if(b)n.setMatrix(up.clone().invert().multiply(b).toArray());world.set(n,w);n.listChildren().forEach(c=>walk(c,w));};
+ for(const s of root.listScenes())s.listChildren().forEach(n=>walk(n,new Matrix4()));
+ for(const {sk,me,J,G} of jobs){
+  if(/Body/i.test(me.getName())&&!/Face/i.test(me.getName())) for(const p of me.listPrimitives()){ // solo le mani restano nell'app
+   for(const s of ['POSITION','NORMAL']){const a=p.getAttribute(s);if(!a)continue;const v=Float32Array.from(a.getArray()),g=G[0],gi=g.clone().invert(),P=p.getAttribute('POSITION').getArray().slice(),q=new Vector3(),c=new Vector3();
+    if(s==='POSITION')p.setExtras({p:Array.from(v)});const src=p.getExtras().p;
+    for(let i=0;i<v.length;i+=3){c.set(src[i],src[i+1],src[i+2]).applyMatrix4(g);const D=mat(O.hand[c.x>0?'_l':'_r']);q.set(v[i],v[i+1],v[i+2]);if(s==='POSITION')q.applyMatrix4(g).applyMatrix4(D).applyMatrix4(gi);else q.transformDirection(g).transformDirection(D).transformDirection(gi);v[i]=q.x;v[i+1]=q.y;v[i+2]=q.z}
+    p.setAttribute(s,a.clone().setArray(v));}
+   p.setExtras({});}
+  const inv=[];J.forEach((j,i)=>inv.push(...world.get(j).clone().invert().multiply(G[i]).toArray()));sk.setInverseBindMatrices(doc.createAccessor().setType('MAT4').setArray(new Float32Array(inv)).setBuffer(root.listBuffers()[0]));
+ }
+ for(const m of root.listMeshes())if(!/Face|Body/i.test(m.getName())){root.listNodes().filter(n=>n.getMesh()===m).forEach(n=>n.dispose());m.dispose();}
+ // gli scheletri degli abiti tolti non devono restare: hanno gli stessi nomi
+ const used=new Set(root.listNodes().filter(n=>n.getMesh()&&n.getSkin()).flatMap(n=>n.getSkin().listJoints()));for(const s of root.listSkins())if(!root.listNodes().some(n=>n.getSkin()===s)){for(const j of s.listJoints())if(!used.has(j)&&!j.isDisposed())j.dispose();s.dispose();}
+}
 await doc.transform(unpartition()); await io.write(out,doc);
