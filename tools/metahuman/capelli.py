@@ -57,7 +57,7 @@ def frangia(X,n,y,f,t,r): sd,d=parted(X,n,.0,.40,r); return .40*N0(X),d,.40*N0(X
 def medi(X,n,y,f,t,r): sd,d=parted(X,n,.020,.75,r); return .36*N0(X),d,.48*N0(X),.013*N0(X)
 @style(n=21000,m=26,w=.00062,clump=.22,cl=24,tie=(.012,-.112),tail=.30)
 def coda(X,n,y,f,t,r): return .46*N0(X),None,.10*N0(X),.003+.004*t
-@style(n=21000,m=26,w=.00062,clump=.22,cl=24,tie=(.034,-.104),bun=.034)
+@style(n=21000,m=26,w=.00062,clump=.22,cl=24,tie=(.034,-.104),bun=.044)
 def chignon(X,n,y,f,t,r): return .36*N0(X),None,.10*N0(X),.003+.004*t
 @style(n=25000,m=16,w=.00052,clump=.62,cl=26,afro=1)
 def afro(X,n,y,f,t,r): return .085*N0(X),None,N0(X),N0(X)
@@ -98,7 +98,7 @@ def make(name):
       free=done
     elif o.get('long'):
       k=np.exp(-s_/.055)[:,None]; low=sm(-ny,-.045,.03)[:,None]; want=D*k*1.1+G*(.40+1.6*low)-A(0,0,1)*(o.get('dietro',.75)*np.clip((X[:,2]-cz)/hr,0,1)*sm(s_,0,.02)*(1-low[:,0]))[:,None]; zr=X[:,2]>cz+.012; sho=sm(-ny,.10,.17)*(dist<.05)
-      want=want+np.c_[0*s_,0*s_,np.where(zr,.55,-.55)*sho]-np.c_[sd*.55*sho*(X[:,2]>cz-.02),0*s_,0*s_]
+      want=want+np.c_[0*s_,0*s_,np.where(zr&(not MAN),.55,-.80 if MAN else -.55)*sho]-np.c_[sd*.55*sho*(X[:,2]>cz-.02),0*s_,0*s_]
       if o.get('under'): want=want-np.c_[cur[:,0]/.07,0*s_,(cur[:,2]-cz)/.09]*(.75*sm(-ny,.075,.125))[:,None]
       if fr.any(): want[fr]=np.where((s_[fr]<.026)[:,None],D[fr],0)*.8+A(0,-1.15,.10)*np.where(s_[fr]<.026,.35,1)[:,None]
       mix=.34; free=np.zeros(N,bool)
@@ -113,6 +113,7 @@ def make(name):
     _,m,hg=near(cur); mn=np.where(s_<.012,.0004,.0012)+np.where((cur[:,1]<eye-.12*K),.006+.010*lay,0); cur=cur+m*np.maximum(mn-hg,0)[:,None]*(~(done if o.get('bun') else np.zeros(N,bool)))[:,None]
     if o.get('long'):  # il viso resta libero
       wx=.064*K/.853*(1 if not MAN else .97); q=(cur[:,2]>cz+.022)&(np.abs(cur[:,0])<wx)&(cur[:,1]<eye+.035*K)&(cur[:,1]>eye-.15*K)&~fr; cur[q,0]+=(sd[q]*wx-cur[q,0])*.35
+    if o.get('long') and 'curl' not in o: q=cur[:,1]<eye-.10*K; xl=(.092+.020*lay)*K; ex=np.maximum(np.abs(cur[:,0])-xl,0); cur[q,0]-=(np.sign(cur[:,0])*ex*.16)[q]  # le ciocche ricadono, non si aprono sulle spalle
     if o.get('long'): q=(cur[:,1]<eye+.030*K)&(cur[:,1]>eye-.19*K)&~fr; zl=cz+(.036+.012*lay)*K; cur[q,2]-=np.maximum(cur[q,2]-zl[q],0)*.22
     Q.append(cur.copy())
   Q=np.stack(Q,1)
@@ -120,7 +121,7 @@ def make(name):
   l=np.concatenate([np.zeros((N,1)),np.cumsum(np.linalg.norm(np.diff(Q,axis=1),axis=2),1)],1); end=l[:,-1].copy()
   if 'cut' in o:
     cy=eye+o['cut']*K+(.020*K*np.clip(-X[:,2]/.08,-1,1)*(-1 if not o.get('under') else 1)) + r.normal(size=N)*.0045-(r.random(N)**3)*-.030; cy=np.where(fr,eye+.026*K+.010*K*(np.abs(X[:,0])/.05)**2*-1+r.normal(size=N)*.0022,cy); bel=Q[:,:,1]<cy[:,None]; a_=bel.argmax(1); q=bel.any(1); end[q]=l[np.arange(N),a_][q]
-  if tie is not None and not o.get('bun'): end=end-(tb-o['tail']).clip(0)-r.random(N)**2*.05
+  if tie is not None: end=end-(tb-o.get('tail',.012)).clip(0)-r.random(N)**2*(.05 if 'tail' in o else .004)
   tt=np.linspace(0,1,M)[None]*end[:,None]; ix=np.clip((l[:,None,:]<=tt[...,None]).sum(2)-1,0,l.shape[1]-2); row=np.arange(N)[:,None]; l0,l1=l[row,ix],l[row,ix+1]; fz=((tt-l0)/np.maximum(l1-l0,1e-9))[...,None]; Q=Q[row,ix]*(1-fz)+Q[row,ix+1]*fz
   for _ in range(2 if M>10 else 0): Q[:,1:-1]=.5*Q[:,1:-1]+.25*(Q[:,:-2]+Q[:,2:])
   cid,cc=clusters(X,N,o['cl'] if o.get('cl') else 1,sd+fr*4,r); u=np.linspace(0,1,M); T=unit(np.gradient(Q,axis=1)); al=tt
@@ -135,10 +136,16 @@ def make(name):
   sh=Q.shape; _,m,hg=near(Q.reshape(-1,3)); fix=np.maximum(.0008-hg,0); fix[np.arange(N)*M]=0; Q=Q+(m*fix[:,None]).reshape(sh)
   if o.get('long'):
     bad=((Q[...,2]>cz+.030*K)&(np.abs(Q[...,0])<.056*K/.853)&(Q[...,1]<eye+.030*K)&(Q[...,1]>eye-.145*K)).any(1)&~fr
+    if MAN and 'curl' not in o: bad|=((Q[...,1]<eye-.165*K)&(Q[...,2]>cz-.012*K)).any(1)&~fr  # davanti al collo resterebbero solo fili sparsi
     if 'curl' in o: bad|=((Q[...,2]>cz+.055*K)&(np.abs(Q[...,0])<.052*K/.853)&(Q[...,1]<eye+.052*K)).any(1)
     # via i capelli isolati: una ciocca sola davanti al viso sembra un filo di ferro
     for j in (int(M*.4),int(M*.55),int(M*.7),int(M*.85)): q=Q[:,j]; nb=cKDTree(q).query(q,k=16)[0][:,-1]; bad|=nb>np.median(nb)*2.6
     g=~bad; Q,O,edge,cid=Q[g],O[g],edge[g],cid[g]; print('tolti dal viso',bad.sum())
+  if o.get('bun'):
+    # il nodo: ciocche avvolte ad anello, con le punte nascoste all'interno
+    nb=9000; b=o['bun']*K; ax=unit(A(0,.28,-1)); e1=A(1.,0,0); e2=np.cross(ax,e1); Bc=tie+ax*b*.30; R0=b*.50; r0=b*.56; lk=r.integers(0,64,nb); p0=(lk/64*6.283*5)%6.283+r.normal(size=nb)*.075; t0=lk*2.399+r.normal(size=nb)*.30; sp=r.uniform(2.4,4.0,nb); tw=1.15; uu=np.linspace(0,1,M)[None]; th=t0[:,None]+sp[:,None]*uu; ph=p0[:,None]+tw*th*.5
+    rho=r0*(.72+.28*np.sqrt(r.random(nb)))[:,None]*(.62+.38*np.sin(np.pi*uu)**.35)*(1+.05*np.sin(lk*7.7))[:,None]; er=np.cos(th)[...,None]*e1+np.sin(th)[...,None]*e2; On=np.cos(ph)[...,None]*er+np.sin(ph)[...,None]*ax*.92; Qb=Bc+R0*er+rho[...,None]*On; stray=r.random(nb)<.02; Qb=Qb+(unit(r.normal(size=(nb,3)))[:,None]*(uu[...,None]**2)*.008)*stray[:,None,None]
+    Q=np.concatenate([Q,Qb]); O=np.concatenate([O,unit(On)]); edge=np.r_[edge,np.ones(nb)]; cid=np.r_[cid,cc+lk]; cc+=64
   finish(name,o,Q,O,edge,r,cid,cc)
 def clusters(X,N,size,key,r):
   c=max(1,N//size); q=np.c_[X,key*.2]; i=r.permutation(N)[:c]; return cKDTree(q[i]).query(q)[1],c

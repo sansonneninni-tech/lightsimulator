@@ -42,7 +42,7 @@ export type Fantasia = 'unita' | 'jeans' | 'righe' | 'quadri' | 'melange' | 'pel
 type Voce = { id: string; name: string; f?: string; t?: string; color: string; pat?: Fantasia; col?: boolean; dentro?: boolean; solo?: Fig; /** texture solo per l'uomo: alla donna il capo ha un'altra maglia */ tu?: boolean; rough?: number };
 export const SOPRA: Voce[] = [
   { id: '', name: 'Senza', color: '#fff' },
-  { id: 'maglietta', name: 'T-shirt', t: 'maglietta', tu: true, color: '#e8e6e1' }, { id: 'camicia', name: 'Camicia', t: 'camicia', color: '#dfe6ee', dentro: true }, { id: 'camicia-corta', name: 'Camicia corta', t: 'camicia', color: '#c9d3c4', dentro: true },
+  { id: 'maglietta', name: 'T-shirt', color: '#e8e6e1' }, { id: 'camicia', name: 'Camicia', t: 'camicia', color: '#dfe6ee', dentro: true }, { id: 'camicia-corta', name: 'Camicia corta', t: 'camicia', color: '#c9d3c4', dentro: true },
   { id: 'canotta', name: 'Canotta', color: '#2b2b2e', dentro: true }, { id: 'aderente', name: 'Maglia aderente', color: '#3a3f4a', dentro: true }, { id: 'sport', name: 'Top sportivo', color: '#26272b', solo: 'donna', dentro: true },
   { id: 'felpa', name: 'Felpa', t: 'giacca', color: '#7d8087', pat: 'melange' }, { id: 'giacca', name: 'Giacca tecnica', t: 'giacca', color: '#3d4a3c', col: true, rough: 0.6 }, { id: 'blazer', name: 'Giacca elegante', t: 'blazer', color: '#23252b', col: true },
 ];
