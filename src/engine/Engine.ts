@@ -1882,6 +1882,11 @@ export class Engine {
     const occ = [...this.surfaces, ...this.furnitureObjects().filter((o) => o !== own), ...[...this.people.values()].map((x) => x.obj), ...[...this.props.values()].map((x) => x.obj)];
     const hit = rc.intersectObjects(occ, true).sort((a, b) => a.distance - b.distance)[0];
     if (!hit || !hit.face) return this.readingAt(to, dir.clone().negate());
+    // su una persona si legge come l'esposimetro a luce incidente: calotta verso la luce
+    // (la normale del punto colpito, colletto o capelli di striscio, darebbe stop in meno)
+    let o: THREE.Object3D | null = hit.object;
+    while (o && !o.userData?.personId) o = o.parent;
+    if (o) return this.readingAt(hit.point.clone().addScaledVector(dir, -0.02), dir.clone().negate());
     const n = hit.face.normal.clone().transformDirection(hit.object.matrixWorld);
     if (n.dot(dir) > 0) n.negate();
     return this.readingAt(hit.point, n);

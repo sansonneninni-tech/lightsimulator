@@ -112,7 +112,9 @@ export function planSVG(inp: PlanInput, opts: { width?: number; height?: number 
   const cp = camera.position, cd = new THREE.Vector3(camera.dir[0], 0, camera.dir[2]).normalize();
   const half = camera.hfov / 2, len = Math.min(3, (z1 - z0) * 0.6);
   const left = cd.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), half), right = cd.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), -half);
-  if (!inp.setups?.length) out += `<path d="M${X(cp[0])},${Z(cp[2])} L${X(cp[0] + left.x * len)},${Z(cp[2] + left.z * len)} L${X(cp[0] + right.x * len)},${Z(cp[2] + right.z * len)} Z" fill="rgba(0,0,0,.05)" stroke="#999" stroke-dasharray="4 4"/>`;
+  // il campo inquadrato si ferma alle pareti (non invade la legenda)
+  if (!ext) out += `<defs><clipPath id="room"><rect x="${X(x0)}" y="${Z(z0)}" width="${(x1 - x0) * s}" height="${(z1 - z0) * s}"/></clipPath></defs>`;
+  if (!inp.setups?.length) out += `<path d="M${X(cp[0])},${Z(cp[2])} L${X(cp[0] + left.x * len)},${Z(cp[2] + left.z * len)} L${X(cp[0] + right.x * len)},${Z(cp[2] + right.z * len)} Z" fill="rgba(0,0,0,.05)" stroke="#999" stroke-dasharray="4 4"${ext ? '' : ' clip-path="url(#room)"'}/>`;
   const ang = Math.atan2(cd.x, -cd.z) * 180 / Math.PI;
   if (!inp.setups?.length) out += `<g transform="translate(${X(cp[0])},${Z(cp[2])}) rotate(${ang})"><rect x="-11" y="-2" width="22" height="16" rx="3" fill="#111"/><path d="M-6,-2 L6,-2 L9,-9 L-9,-9 Z" fill="#111"/></g>`;
   if (inp.setups?.length) { /* già disegnate */ } else if (inp.move) {
@@ -137,7 +139,10 @@ export function planSVG(inp: PlanInput, opts: { width?: number; height?: number 
     const w = k.size[0] * s, d = k.size[1] * s;
     const rug = !!k.flat;
     out += `<rect x="${cx - w / 2}" y="${cy - d / 2}" width="${w}" height="${d}" rx="3" transform="rotate(${-f.rotationY} ${cx} ${cy})" fill="${rug ? 'none' : '#f3f3f1'}" stroke="${rug ? '#ddd' : '#bbb'}" stroke-dasharray="${rug ? '4 3' : ''}"/>`;
-    if (!rug && !k.onTop && Math.min(w, d) > 22) out += `<text x="${cx}" y="${cy + 4}" text-anchor="middle" font-size="10" fill="#999">${esc(k.name)}</text>`;
+    // il nome solo se ci sta dentro (le lampade hanno già il numero della luce sopra)
+    const ra = THREE.MathUtils.degToRad(f.rotationY);
+    const room = Math.abs(Math.cos(ra)) * w + Math.abs(Math.sin(ra)) * d;
+    if (!rug && !k.onTop && !k.light && Math.min(w, d) > 22 && k.name.length * 5.7 < room - 10) out += `<text x="${cx}" y="${cy + 4}" text-anchor="middle" font-size="10" fill="#999">${esc(k.name)}</text>`;
   }
   // porte
   // oggetti
