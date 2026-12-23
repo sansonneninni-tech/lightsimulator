@@ -208,7 +208,7 @@ table.kit th{font-weight:600;font-size:11px;color:#666}
 #start .links{display:flex;gap:22px;margin-top:14px}
 #start .alt{color:var(--t2);border-bottom:1px solid var(--t3);padding-bottom:1px}
 #start .alt:hover{color:var(--t1)}
-@media (max-width:620px){#start .tiles{grid-template-columns:repeat(2,1fr)}}
+@media (max-width:620px){#start{gap:10px;padding:calc(env(safe-area-inset-top,0px) + 20px) 16px calc(env(safe-area-inset-bottom,0px) + 20px)}#start h1{font-size:22px}#start p{font-size:13px;margin-bottom:8px}#start .tiles{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;width:100%;max-width:420px}#start .tile{padding:14px 4px 12px;gap:3px;border-radius:14px}#start .tile svg{width:42px;height:42px;margin-bottom:4px}#start .tile b{font-size:12.5px;text-align:center;line-height:1.25}#start .tile span{font-size:10.5px}#start .links{margin-top:8px}}
 .seg{display:flex;background:rgba(255,255,255,.06);border-radius:9px;padding:2px;margin-bottom:14px}
 .seg button{flex:1;padding:6px 0;border-radius:7px;color:var(--t2);font-weight:500;font-size:12px}
 .seg button.on{background:rgba(255,255,255,.14);color:var(--t1)}
@@ -220,7 +220,7 @@ table.kit th{font-weight:600;font-size:11px;color:#666}
 .rotrow .btn{padding:6px 8px;font-size:11px;white-space:nowrap}
 
 /* telefono: schede e pannelli come foglio in basso, la scena resta visibile sopra */
-.pop.sheet{max-height:min(34vh,270px);padding-top:0;animation:sheetup .22s var(--ease);transition:max-height .22s var(--ease)}
+.pop.sheet{max-height:min(44vh,340px);padding-top:0;animation:sheetup .22s var(--ease);transition:max-height .22s var(--ease)}
 .pop.sheet.full{max-height:calc(100vh - 110px)}
 .pop.sheet:not(.full):not(.mini):has(.catalog){max-height:min(56vh,470px)}
 .pop.sheet .hint:not(.num){display:none}

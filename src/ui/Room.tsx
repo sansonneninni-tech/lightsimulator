@@ -105,7 +105,7 @@ export function RoomPanel({ onClose }: { onClose: () => void }) {
           <div className="catalog" key={cat}>
             {ALL_FURNITURE.filter((k) => k.cat === cat).map((k) => (
               <button key={k.id} className="item" onClick={() => { addFurniture(k.id); onClose(); }}>
-                {k.model ? <img src={`${import.meta.env.BASE_URL}catalog/th/${k.model}.webp`} alt="" loading="lazy" draggable={false} /> : <span className="ic"><Svg d={k.icon} /></span>}
+                <img src={`${import.meta.env.BASE_URL}catalog/th/${k.model || 'p-' + k.id}.webp`} alt="" loading="lazy" draggable={false} />
                 <span>{k.name}</span>
               </button>
             ))}
