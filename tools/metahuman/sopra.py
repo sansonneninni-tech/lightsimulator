@@ -7,11 +7,13 @@ B3=lambda a,b,c,d,n=60:(lambda t:(1-t)**3*np.array(a)+3*(1-t)**2*t*np.array(b)+3
 # agio petto, agio orlo, lunghezza sotto il bacino, scollo davanti/dietro, larghezza scollo, discesa giro, lungo manica (frazione), agio braccio, polso, spalla in fuori
 C=dict(maglietta=dict(donna=dict(pet=.07,orl=.05,lun=.055,sf=.085,sb=.018,sw=.014,giro=.012,man=.19,bic=.055,pol=.045,spa=.004),uomo=dict(pet=.09,orl=.07,lun=.075,sf=.070,sb=.015,sw=.008,giro=.015,man=.235,bic=.075,pol=.065,spa=.012)),
  aderente=dict(donna=dict(pet=.0,orl=-.01,lun=.06,sf=.075,sb=.018,sw=.010,giro=.004,man='L',bic=.012,pol=.012,spa=-.004),uomo=dict(pet=.02,orl=.01,lun=.075,sf=.065,sb=.015,sw=.006,giro=.006,man='L',bic=.02,pol=.015,spa=0.)),
- canotta=dict(donna=dict(pet=.015,orl=.0,lun=.05,sf=.150,sb=.075,sw=.032,giro=.016,man=None,spa=-.042),uomo=dict(pet=.05,orl=.03,lun=.07,sf=.140,sb=.060,sw=.032,giro=.028,man=None,spa=-.052)),
+ canotta=dict(donna=dict(pet=.015,orl=.0,lun=.05,sf=.135,sb=.075,sw=.030,giro=.002,man=None,spa=-.036),uomo=dict(pet=.05,orl=.03,lun=.07,sf=.140,sb=.060,sw=.032,giro=.028,man=None,spa=-.052)),
  felpa=dict(donna=dict(pet=.14,orl=.03,lun=.050,sf=.070,sb=.015,sw=.012,giro=.024,man='L',bic=.085,pol=.036,spa=.025,ela=.055),uomo=dict(pet=.14,orl=.05,lun=.070,sf=.060,sb=.012,sw=.008,giro=.024,man='L',bic=.095,pol=.052,spa=.030,ela=.060)),
  camicia=dict(donna=dict(pet=.09,orl=.07,lun=.085,sf=.060,sb=.010,sw=.004,giro=.018,man='L',bic=.075,pol=.060,spa=.004,ela=.0),uomo=dict(pet=.12,orl=.09,lun=.100,sf=.055,sb=.008,sw=.002,giro=.022,man='L',bic=.09,pol=.065,spa=.010,ela=.0)),
  giacca=dict(donna=dict(pet=.17,orl=.06,lun=.055,sf=.055,sb=.008,sw=.006,giro=.024,man='L',bic=.090,pol=.050,spa=.020,ela=.0),uomo=dict(pet=.19,orl=.08,lun=.075,sf=.050,sb=.006,sw=.004,giro=.026,man='L',bic=.100,pol=.050,spa=.024,ela=.0)))
+C['blazer']=dict(donna=dict(pet=.12,orl=.075,lun=.175,sf=.335,sb=.006,sw=.006,giro=.016,man='L',bic=.085,pol=.075,spa=.012,ela=.0,chi=.095,sag=.050),uomo=dict(pet=.14,orl=.085,lun=.215,sf=.365,sb=.006,sw=.006,giro=.018,man='L',bic=.095,pol=.080,spa=.020,ela=.0,chi=.115,sag=.035))
 C['camicia-corta']={s:{**C['camicia'][s],'man':.20 if s=='donna' else .25,'pol':.06} for s in C['camicia']}
+C['sport']=dict(donna={**C['canotta']['donna'],'pet':.0,'orl':-.01,'sf':.125,'sb':.085})  # canotta corta: finisce sotto il seno
 def corpo0(sex):
     pose,F,N,_=cade.corpo(sex); P=pose(0); nm=N['names']; w=lambda *k:(N['W']*np.isin(N['J'],[i for i,z in enumerate(nm) if z.startswith(k)])).sum(1); br=w('upperarm','lowerarm','hand','thumb','index','middle','ring','pinky')>.4
     E=np.concatenate([F[:,[0,1]],F[:,[1,2]],F[:,[2,0]]])
@@ -23,18 +25,22 @@ def disegna(sex,capo):
     PN=cade.normali(P,F); circ=lambda y:ConvexHull(taglio(np.array([0,y,0]),np.array([0,1.,0]),~br)[:,[0,2]]).area
     # quota dell'ascella: il punto più basso dove braccio e busto si toccano
     k=(P[:,0]>0)&(np.abs(P[:,1]-S[1])<.25); jn=E_giunto(F,br,P); yu=np.sort(P[jn][:,1])[:6].mean() if len(jn) else S[1]-.10
-    yb=max(((circ(y),y) for y in np.arange(yu-.10,yu-.035,.01)))[1]; petto=circ(yb); ye=J('pelvis')[1]-m['lun']+(.085 if sex=='donna' else .125); fia=max(circ(y) for y in np.arange(ye,ye+.05,.01)); vita=min(circ(y) for y in np.arange(ye+.06,yb,.02))
+    yb=max(((circ(y),y) for y in np.arange(yu-.10,yu-.035,.01)))[1]; petto=circ(yb); ye=yb-.115 if capo=='sport' else J('pelvis')[1]-m['lun']+(.085 if sex=='donna' else .125); fia=max(circ(y) for y in np.arange(ye,ye+.05,.01)); vita=min(circ(y) for y in np.arange(min(ye+.06,yb-.02),yb,.02))
     cima=lambda x:P[(np.abs(P[:,0]-x)<.008)&~testa][:,1:][P[(np.abs(P[:,0]-x)<.008)&~testa][:,1].argmax()]
     xn=(.060 if sex=='donna' else .066)+m['sw']; ns=J('neck_01'); xs=S[0]+.006+m['spa']; yn,zn=cima(xn); ys_,zs=cima(xs); yn=min(yn,ns[1]+.045); yg=yu-m['giro']; wq=(petto+m['pet'])/4; hq=(fia+max(m['orl'],-.02))/4
     if m.get('ela'): hq=(fia+m['orl'])/4
     print(sex,capo,'petto',round(petto,3),'vita',round(vita,3),'fianchi',round(fia,3),'ascella',round(yu,3),'spalla',*[round(float(z),3) for z in(xn,xs,yn,ys_)])
     def busto(dav):
         ex=.014 if dav and sex=='donna' else .006; NP=[xn,yn+ex]; SP=[xs,ys_+ex]; sco=m['sf'] if dav else m['sb']; t=np.linspace(0,np.pi/2,60); collo=np.c_[xn*np.sin(t),yn+ex-sco+sco*(1-np.cos(t))**(.95 if dav else 1.)]
+        if capo=='blazer' and dav: t=np.linspace(0,1,60); yv=yn+ex-sco; collo=np.c_[xn*t**.93,yv+(yn+ex-yv)*t]  # scollo a V fino al primo bottone
         h=SP[1]-yg; giro=B3(SP,[xs-(.030 if dav else .014),SP[1]-h*.52],[xs-(.022 if dav else .006),yg],[wq,yg]); vy=J('spine_02')[1]+.03; rie=min(.016,max((petto-vita)/16,0)) if capo in('maglietta','camicia','camicia-corta') and sex=='donna' else 0
         ty=np.linspace(0,1,120); y=yg+(ye-yg)*ty; x=wq+(hq-wq)*ty**1.2-rie*np.exp(-((y-vy)/.07)**2)
-        if capo in('aderente','canotta') and m['pet']<.03: cc=np.array([circ(q) for q in y[::6]]); x=np.interp(ty,ty[::6],(cc+m['pet']+.004)/4); x[0]=wq
+        if capo in('aderente','canotta','sport') and m['pet']<.03: cc=np.array([circ(q) for q in y[::6]]); x=np.interp(ty,ty[::6],(cc+m['pet']+.004)/4); x[0]=wq
         if m.get('ela'): b=np.clip((y-ye)/m['ela'],0,1); x=np.where(b<1,hq,hq+(wq+.012-hq)*np.clip((y-ye-m['ela'])/.05,0,1)**.5); x=np.where(y>yg-.12,wq+(x-wq)*np.clip((yg-y)/.12,0,1),x)
         fia_=np.c_[x,y]; cu=.045 if capo.startswith('camicia') else 0; ox=np.linspace(hq,0,60); orlo=np.c_[ox,ye-cu*(1-(ox/hq)**2)**1.0*np.clip((hq-ox)/.03,0,1)]
+        if capo=='blazer':
+            fia_[:,0]-=(.018 if sex=='donna' else .010)*np.exp(-((y-vy)/.075)**2)
+            if dav: t=np.linspace(0,1,50); a_=np.array([.070,ye]); orlo=np.r_[np.c_[np.linspace(hq,.071,40),np.full(40,ye)],B3([.070,ye],[.030,ye],[.018,ye+.022],[.013,ye+.075]),np.c_[.013*(1-t[1:]),ye+.075+(yv-m['chi']-ye-.075)*t[1:]]]  # davanti stondati, aperti sotto il bottone
         return dict(collo=collo,spalla=np.array([NP,SP]),giro=giro,fianco=fia_,orlo=orlo)
     D=dict(f=busto(True),b=busto(False)); con=m['man'] is not None
     # manica
@@ -46,7 +52,7 @@ def disegna(sex,capo):
         colmo=lambda hc:np.concatenate([B3([-bw,0],[-bw*.52,.0],[-bw*.55,hc],[0,hc]),B3([0,hc],[bw*.50,hc],[bw*.46,.0],[bw,0])[1:]])
         lo,hi=.02,.26
         for _ in range(40): hc=(lo+hi)/2; lo,hi=(hc,hi) if lung(colmo(hc))<Lg else (lo,hc)
-        st=-.012; lun=(L1+L2-.004 if m['man']=='L' else m['man']); fondo=-(lun-hc-st); cp=rag(min(lun,L1+L2-.03)) if m['man']!='L' else rag(L1+L2-.02); pw=(cp+m['pol'])/2; eb=(rag(L1-.02)+m['bic']*.8)/2
+        st=-.012; lun=(L1+L2-((.018 if sex=='donna' else .030) if capo=='blazer' else .004) if m['man']=='L' else m['man']); fondo=-(lun-hc-st); cp=rag(min(lun,L1+L2-.03)) if m['man']!='L' else rag(L1+L2-.02); pw=(cp+m['pol'])/2; eb=(rag(L1-.02)+m['bic']*.8)/2
         cc=colmo(hc); ic=len(cc)//2; yy=np.linspace(0,fondo,100); el=.055 if m.get('ela') or capo in('camicia','giacca') else 0
         if m['man']=='L':
             z=-(L1-hc-st); hw=np.interp(-yy,[0,-z,-fondo],[bw,min(eb,bw),pw])
@@ -96,7 +102,8 @@ def disegna(sex,capo):
         for k in('spalla_','fianco_'): cuci(lati['torso_f',k+x],lati['torso_b',k+x])
         if con: s_='sleeve_'+x; cuci(lati[s_,'sf'],lati[s_,'sb']); cuci(lati[s_,'giro_f'],lati['torso_f','giro_'+x]); cuci(lati[s_,'giro_b'],lati['torso_b','giro_'+x][::-1][::-1])
     rt=np.array([r(i) for i in range(n)]); _,glob=np.unique(rt,return_inverse=True); o=np.argsort(glob,kind='stable'); g=glob[o]; k=np.where(g[1:]==g[:-1])[0]; Sx=np.c_[o[k],o[k+1]]; print('  vertici',n,'cuciture',len(Sx),'max gap',np.linalg.norm(V[Sx[:,0]]-V[Sx[:,1]],axis=1).max().round(3))
-    return dict(V=V*100,U=U*100,Us=U*100,F=FF,S=Sx,glob=glob,lab=lab,nomi=nomi,vl={},mio=dict(tipo='sopra',capo=capo,collo=np.concatenate([lati['torso_f','collo_l'],lati['torso_b','collo_l'][::-1],lati['torso_b','collo_r'],lati['torso_f','collo_r'][::-1]]),yn=yn,giro=np.unique(np.concatenate([lati[k][len(lati[k])//3:] for k in lati if k[1].startswith('giro_') and k[0].startswith('sleeve')])) if con else np.zeros(0,int),ye=ye,yc=0,linee=D,man=man if con else None,ela=m.get('ela',0) or 0,xn=xn))
+    sag=m.get('sag',0)*(np.array([z.startswith('torso') for z in nomi])[lab]); sag=sag if np.any(sag) else None; vy_=J('spine_02')[1]+.03
+    return dict(V=V*100,U=U*100,Us=(U*np.c_[1-sag*np.exp(-((U[:,1]-vy_)/.08)**2),np.ones(n)] if sag is not None else U)*100,F=FF,S=Sx,glob=glob,lab=lab,nomi=nomi,vl={},mio=dict(tipo='sopra',capo=capo,collo=np.concatenate([lati['torso_f','collo_l'],lati['torso_b','collo_l'][::-1],lati['torso_b','collo_r'],lati['torso_f','collo_r'][::-1]]),yn=yn,giro=np.unique(np.concatenate([lati[k][len(lati[k])//3:] for k in lati if k[1].startswith('giro_') and k[0].startswith('sleeve')])) if con else np.zeros(0,int),ye=ye,yc=0,linee=D,man=man if con else None,ela=m.get('ela',0) or 0,xn=xn,chi=m.get('chi')))
 def E_giunto(F,br,P):
     e=np.concatenate([F[:,[0,1]],F[:,[1,2]],F[:,[2,0]]]); k=br[e[:,0]]!=br[e[:,1]]; j=np.unique(e[k]); return j[P[j,0]>0]
 if __name__=='__main__': pickle.dump(disegna(*sys.argv[1:3]),open(W+f'{sys.argv[1]}_{sys.argv[2]}.pkl','wb'))

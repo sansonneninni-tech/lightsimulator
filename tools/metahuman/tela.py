@@ -8,10 +8,10 @@ from scipy.sparse import coo_matrix
 from scipy.spatial import cKDTree
 import tessuto as T
 from denim import fitta,lisci,su,R,OUT
-def pezzi(capo): return {**({'collo':(.52,.120 if capo.startswith('camicia') else .110 if capo=='giacca' else .034)} if capo!='maglietta' else {}),**({'bottone':(.016,.016)} if capo.startswith('camicia') else {})}
-def bottoni(m): return [m['linee']['f']['collo'][0,1]-.055-.082*k for k in range(6) if m['linee']['f']['collo'][0,1]-.055-.082*k>m['ye']+.05]
+def pezzi(capo): return {**({'collo':(1.05 if capo=='blazer' else .52,.150 if capo=='blazer' else .120 if capo.startswith('camicia') else .110 if capo=='giacca' else .034)} if capo not in('maglietta','canotta','sport') else {}),**({'bottone':(.016,.016)} if capo.startswith('camicia') or capo=='blazer' else {})}
+def bottoni(m): return [m['linee']['f']['collo'][0,1]-.014-.096*k for k in range(2 if m['chi']>.08 else 1)] if m.get('chi') else [m['linee']['f']['collo'][0,1]-.055-.082*k for k in range(6) if m['linee']['f']['collo'][0,1]-.055-.082*k>m['ye']+.05]
 def cuoci(sex,capo):
-    r=pickle.load(open(T.W+f'{sex}_{capo}_fatto.pkl','rb')); m=r['mio']; U,S=T.disponi(r); lab=r['lab']; px=S/R; rng=np.random.default_rng(11); L=m['linee']; ca=capo.startswith('camicia'); fe=capo=='felpa'; gi=capo=='giacca'; mg=capo=='maglietta'
+    r=pickle.load(open(T.W+f'{sex}_{capo}_fatto.pkl','rb')); m=r['mio']; U,S=T.disponi(r); lab=r['lab']; px=S/R; rng=np.random.default_rng(11); L=m['linee']; ca=capo.startswith('camicia'); fe=capo=='felpa'; gi=capo=='giacca'; mg=capo=='maglietta'; bl=capo=='blazer'; cn=capo in('canotta','sport')
     tmp=Image.new('L',(R,R),255); dr=ImageDraw.Draw(tmp)
     for t in r['Fu']: dr.polygon([tuple(v) for v in (U[t]*R-.5).tolist()],fill=int(lab[t[0]]))
     lb=np.asarray(tmp).astype(int); dent=lb<255; yy,xx=(np.mgrid[:R,:R]+.5)*px; H=np.zeros((R,R)); D=np.ones((R,R)); C=np.zeros((R,R,3)); K=np.zeros((R,R))
@@ -21,6 +21,7 @@ def cuoci(sex,capo):
     # trama
     gr=lisci(.8,1,rng)
     if fe: H+=gr*.00010+su(lisci(2.,2,rng))*.00010; D*=1+gr*.018+su(lisci(3,2,rng))*.012
+    elif bl: H+=np.sin((xx+yy)/.0011*2*np.pi)*.000012+gr*.00003; D*=1+gr*.012+su(lisci((2,2),2,rng))*.010
     elif gi: H+=(np.sin(xx/.0021*2*np.pi)*np.sin(yy/.0021*2*np.pi))*.00004+gr*.00003; D*=1+gr*.010
     elif ca: H+=gr*.00003; D*=1+gr*.010+su(lisci((7,.7),2,rng))*.012
     else: H+=lisci((2.2,.7),1,rng)*.00005; D*=1+lisci((2.6,.7),1,rng)*.016
@@ -43,14 +44,29 @@ def cuoci(sex,capo):
         if man:
             M=m['man']; so=M['sotto']; cc=M['colmo']; fo=so[-1,1]; do=y-fo; d1,_=dist(so); d2,_=dist(so*[-1,1]); dc,sc=dist(cc); cucita(np.minimum(d1,d2),forte=.7); cucita(dc,forte=.6)
             if mg or capo=='camicia-corta': [filo(np.abs(do-z),x) for z in((.0185,.0225) if mg else (.022,))]; Hq+=.0004*(do<.0235)
+            if bl:  # bottoncini al polso e spacchetto
+                xb=so[-1,0]*.55; k=do<.105; cucita(np.where(k,np.abs(x+xb+.016),.05),forte=.8)
+                for b_ in range(4): d=np.hypot(x+xb,y-fo-.030-.017*b_); Hq+=.0012*np.clip((.0068-d)/.001,0,1); Dq*=1-.45*np.exp(-((d-.0072)/.0012)**2); kq=np.zeros((R,R)); kq[q]=(d<.0068)*mk*1.; cc_=np.zeros((R,R,3)); cc_[q]=np.array([52,43,37.])*(1-.35*np.exp(-((d-.0045)/.0008)**2)-.4*(d<.0014))[...,None]; C=np.where(kq[...,None]>0,cc_,C); K=np.maximum(K,kq)
             if fe: el=m['ela']; coste(x,do<el); cucita(np.abs(do-el),forte=.9); filo(np.abs(do-el-.0055),x); [filo(np.abs(dc-z),sc) for z in(.0030,.0080)]
             if gi: el=.045; cucita(np.abs(do-el)); filo(np.abs(do-el+.004),x); [filo(np.abs(dc-z),sc) for z in(.0025,)]; Dq*=1+(do<el)*.07*np.cos(2*np.pi*do/.0085)*(do>.004); Hq+=(do<el)*.0007*np.cos(2*np.pi*do/.0085)
             if capo=='camicia':
                 el=.062; e=np.abs(do-el); bordo(e,do<el); [filo(np.abs(do-z),x) for z in(.0045,el-.005)]; ap=np.abs(x+so[-1,0]*.45); k=do>el; [filo(np.abs(ap-.010),y,k&(do<el+.13)) for _ in(0,)]; Hq+=.0007*((ap<.012)&k&(do<el+.135)); Dq*=1-.30*np.exp(-(ap/.0009)**2)*k*(do<el+.12); Hq-=.0008*np.exp(-(np.abs(np.abs(x-.02)-.012)/.0016)**2)*np.clip((el+.10-do)/.10,0,1)*k; Dq*=1-.20*np.exp(-(np.abs(np.abs(x-.02)-.012)/.0014)**2)*np.clip((el+.10-do)/.10,0,1)*k
             if ca: filo(np.abs(dc-.0075),sc,dc<9)
         else:
-            dav=nome[-1]=='f'; l=L[nome[-1]]; dn,sn=dist(l['collo']); dsp,ssp=dist(l['spalla']); dg,sg=dist(l['giro']); dfi,_=dist(l['fianco']); do,so=dist(l['orlo']); cucita(dfi,forte=.7); cucita(dsp,forte=.8); cucita(dg,forte=.7); ax=np.abs(x); lnt=lung=0
+            dav=nome[-1]=='f'; l=L[nome[-1]]; dn,sn=dist(l['collo']); dsp,ssp=dist(l['spalla']); dg,sg=dist(l['giro']); dfi,_=dist(l['fianco']); do,so=dist(l['orlo']); cucita(dfi,forte=.7); cucita(dsp,forte=.8); cucita(dg,forte=0. if cn else .7); ax=np.abs(x); lnt=lung=0
+            if cn:
+                for d_,s_ in((dn,sn),(dg,sg)): coste(s_,d_<.0110,.0029); cucita(np.abs(d_-.0115),forte=.7); filo(np.abs(d_-.0095),s_); Hq+=.0004*(d_<.0110)
+                [filo(np.abs(do-z),so) for z in(.0170,.0205)]; Hq+=.0004*(do<.021)
             if mg: coste(sn,dn<.0175,.0031); cucita(np.abs(dn-.0180),forte=.8); filo(np.abs(dn-.0225),sn); [filo(np.abs(do-z),so) for z in(.0190,.0235)]; Hq+=.0004*(do<.0245); filo(np.abs(dsp-.004),ssp,not dav)
+            if bl:
+                Hq+=.0004*(do<.004); dc=np.where(True,ax,0)
+                if dav:
+                    yb=bottoni(m)[0]; xp=.088 if sex=='donna' else .100; yp=m['ye']+(.150 if sex=='donna' else .185); k=np.clip((y-yp)/.03,0,1)*np.clip((yb+.10-y)/.05,0,1); e=np.abs(ax-xp); Hq-=.0009*np.exp(-(e/.0013)**2)*k; Dq*=1-.24*np.exp(-(e/.0012)**2)*k
+                    inc=(ax-xp)*.10; w=.072 if sex=='donna' else .080; hp=.045 if sex=='donna' else .052; u_=ax-xp-.022; v_=yp+inc-y; ro=.012; dx=np.abs(u_)-w+ro; dy=v_-hp+ro; ins=(np.where((dx>0)&(dy>0),np.hypot(dx,dy)-ro,np.maximum(dx,dy)-ro)); d_=np.maximum(ins,-v_); pt=d_<0; bordo(np.abs(d_),pt); Hq+=.0009*pt; Dq*=1-.30*np.exp(-(np.maximum(d_,0)/.0030)**2)*(~pt)*(v_>0); e=np.abs(v_+.0035); k=np.abs(u_)<w; Hq-=.0010*np.exp(-(np.abs(v_)/.0012)**2)*k; Dq*=1-.35*np.exp(-(np.abs(v_)/.0011)**2)*k
+                    if True:  # taschino a sinistra
+                        yt=l['giro'][-1,1]+.005; w=.048 if sex=='donna' else .054; u_=x-(.112 if sex=='donna' else .128); v_=y-yt-u_*.16; d_=np.maximum(np.abs(u_)-w,np.abs(v_)-.012); pt=d_<0; bordo(np.abs(d_),pt); Hq+=.0008*pt; Dq*=1-.28*np.exp(-(np.maximum(d_,0)/.0020)**2)*(~pt)
+                    k=(y<l['collo'][0,1])&(y>l['collo'][0,1]-m['chi']-.002); e=np.where(sex=='donna',np.abs(x+.0),np.abs(x)); Hq-=.0014*np.exp(-(e/.0014)**2)*k; Dq*=1-.55*np.exp(-(e/.0014)**2)*k
+                else: cucita(ax,forte=1.); k=np.clip((m['ye']+.22-y)/.03,0,1); Dq*=1-.45*np.exp(-(ax/.0014)**2)*k; Hq+=.0010*k*np.clip(x/.002,-0.,1)*(ax<.03); xp=.085; k=np.clip((y-m['ye']-.17)/.03,0,1)*np.clip((l['giro'][-1,1]-.02-y)/.05,0,1); 
             if fe:
                 el=m['ela']; dy=y-m['ye']; coste(x,dy<el); cucita(np.abs(dy-el),forte=.9); filo(np.abs(dy-el-.0055),x); [filo(np.abs(dg-z),sg) for z in(.0030,.0080)]; cucita(dn,forte=.8); filo(np.abs(dn-.0055),sn); [filo(np.abs(dsp-z),ssp) for z in(.0055,)]
                 if dav: y0=l['collo'][0,1]; t=(y0-y)/.045; e=np.abs(ax-.032*(1-t)); k=(t>-.2)&(t<1); filo(e*.8,y,k); Hq+=.0005*((ax<.032*(1-t))&k)
@@ -74,13 +90,14 @@ def cuoci(sex,capo):
         ox,oy=r['ex_pos'][k]; q=(slice(int((oy-.004)/px),int((oy+h+.004)/px)),slice(int((ox-.004)/px),int((ox+w+.004)/px))); x=xx[q]-ox; y=yy[q]-oy; dent[q]=1
         if k=='collo':
             if fe: c=np.cos(2*np.pi*x/.0036); H[q]+=.0008*c; D[q]*=1+.085*c-.03
+            elif bl: e=h-y; Dq_=np.exp(-((e-.004)/.0008)**2); H[q]-=.0003*Dq_; D[q]*=(1-.10*Dq_)*(1+.05*np.exp(-(e/.0015)**2))
             elif ca: e=np.minimum(np.minimum(x,w-x),h-y); s1=np.exp(-((e-.0055)/.0006)**2)*(y>.066); s1=np.maximum(s1,np.exp(-((y-.0035)/.0006)**2)); H[q]-=.0004*s1; D[q]*=1-.10*s1
             else: s1=np.exp(-((y-.043)/.0007)**2); H[q]-=.0004*s1; D[q]*=1-.12*s1
         else:
-            d=np.hypot(x-w/2,y-h/2)/(w/2); fori=np.minimum.reduce([np.hypot(x-w/2-a*.0014,y-h/2-b*.0014) for a in(-1,1) for b in(-1,1)]); cc_=np.zeros((R,R,3)); cc_[q]=np.array([226,222,212.])*(1-.30*np.exp(-((d-.72)/.10)**2)-.55*np.exp(-(fori/.0006)**2))[...,None]; kq=np.zeros((R,R)); kq[q]=1; C=np.where(kq[...,None]>0,cc_,C); K=np.maximum(K,kq); H[q]+=.0006*np.exp(-((d-.85)/.12)**2)
+            d=np.hypot(x-w/2,y-h/2)/(w/2); fori=np.minimum.reduce([np.hypot(x-w/2-a*.0014,y-h/2-b*.0014) for a in(-1,1) for b in(-1,1)]); cc_=np.zeros((R,R,3)); cc_[q]=np.array([52,43,37.] if bl else [226,222,212.])*(1-.30*np.exp(-((d-.72)/.10)**2)-.55*np.exp(-(fori/.0006)**2))[...,None]; kq=np.zeros((R,R)); kq[q]=1; C=np.where(kq[...,None]>0,cc_,C); K=np.maximum(K,kq); H[q]+=.0006*np.exp(-((d-.85)/.12)**2)
     D=np.clip(D,.3,1.5); j=edt(~dent,return_distances=False,return_indices=True); H,D,C,K=(a[tuple(j)] for a in(H,D,C,K))
     gy,gx=np.gradient(gf(H,.55),px); nz=1/np.sqrt(gx**2+gy**2+1); NN=np.stack([-gx*nz,-gy*nz,nz],2); sv=lambda a,n,q:Image.fromarray(np.clip(a,0,255).astype(np.uint8)).save(f'{OUT}capo-{sex}-{capo}-{n}.webp',quality=q,method=4)
     sv(NN*127.5+127.5,'n',88); K3=np.clip(K,0,1)[...,None]; sv(np.repeat((D[...,None]*(1-K3)+K3)*184,3,2),'c',86)
-    if capo!='maglietta' and capo!='felpa': Image.fromarray(np.where(K3>.28,C,[255,0,0]).clip(0,255).astype(np.uint8)//8*8).save(f'{OUT}capo-{sex}-{capo}-col.webp',lossless=True,quality=80,method=4)
+    if capo not in('maglietta','felpa','canotta','sport'): Image.fromarray(np.where(K3>.28,C,[255,0,0]).clip(0,255).astype(np.uint8)//8*8).save(f'{OUT}capo-{sex}-{capo}-col.webp',lossless=True,quality=80,method=4)
     print(sex,capo,'lato m',round(S,2))
 if __name__=='__main__': cuoci(*sys.argv[1:3])
