@@ -178,6 +178,9 @@ export interface Grab { start?: () => void; move: (e: PointerEvent) => void; end
 
 export interface Hit { point: THREE.Vector3; normal: THREE.Vector3; object: THREE.Object3D }
 
+// quanto schiarire i capelli nello scatto: la luce che li attraversa il path tracer non la calcola
+const schiarita = (c: THREE.Color) => Math.max(1, Math.min(2, 0.8 / Math.max(c.r, c.g, c.b, 0.01)));
+
 export class Engine {
   container: HTMLElement;
   renderer: THREE.WebGLRenderer;
@@ -2215,6 +2218,7 @@ export class Engine {
     ptLights.updateMatrixWorld(true);
     this.initPT();
     this.pt.bounces = 4;
+    this.pt.transmissiveBounces = 24; // capelli a carte: ogni strato ritagliato consuma un passaggio
     // solo la luce delle sorgenti aggiunte: la stanza non emette (la sua luce è già nella foto)
     const saved: [THREE.MeshStandardMaterial, number][] = [];
     const roomMats = [this.material, this.blurMaterial, (this.room.getObjectByName('scatola') as THREE.Mesh)?.userData.backMat, ...this.panes.map((p) => p.mesh.material), ...this.extraMats.map((x) => x.mat), ...this.boxMats.map((x) => x[0])].filter(Boolean) as THREE.MeshStandardMaterial[];
@@ -2243,6 +2247,7 @@ export class Engine {
     ptLights.updateMatrixWorld(true);
     this.initPT();
     this.pt.bounces = 4;
+    this.pt.transmissiveBounces = 24; // capelli a carte: ogni strato ritagliato consuma un passaggio
     // le lampadine stanno dentro la loro luce: nel path tracing la nasconderebbero
     const hidden: THREE.Object3D[] = [];
     for (const o of this.furn.values()) o.obj.traverse((m: any) => { if (m.userData.bulb && m.visible) { m.visible = false; hidden.push(m); } });
@@ -2390,7 +2395,15 @@ export class Engine {
       });
       const ts = tex.size <= 20 ? 2048 : tex.size <= 90 ? 1024 : 512;
       this.pt.textureSize.set(ts, ts);
-      this.pt.setScene(this.scene, this.camera);
+      // nello scatto i capelli a carte sfumano davvero: niente ritaglio netto, che farebbe blocchi su ciglia e sopracciglia
+      // (il velo che ammorbidisce i bordi nell'anteprima qui sarebbe un doppione)
+      const veli: THREE.Object3D[] = [];
+      this.scene.traverse((o) => { if (o.userData.velo && o.visible) { o.visible = false; veli.push(o); } });
+      const carte = new Map<THREE.MeshStandardMaterial, [number, boolean, THREE.Color]>();
+      this.scene.traverse((o: any) => { const m = o.material; if (o.isMesh && m?.userData?.carta && !carte.has(m)) { carte.set(m, [m.alphaTest, m.transparent, m.color.clone()]); m.alphaTest = 0; m.transparent = true;
+        // la luce che attraversa i capelli il path tracer non la calcola: la chioma uscirebbe quasi nera
+        m.color.multiplyScalar(schiarita(m.color)); } });
+      try { this.pt.setScene(this.scene, this.camera); } finally { carte.forEach(([a, t, c], m) => { m.alphaTest = a; m.transparent = t; m.color.copy(c); }); veli.forEach((o) => { o.visible = true; }); }
     } catch (e) {
       console.error(e);
       this.finishShot(ptLights, prevBg);
@@ -2486,12 +2499,15 @@ export class Engine {
       this.scene.traverse((o: any) => {
         if (!o.isMesh || !o.visible || Array.isArray(o.material) || o.userData.bulb || o.userData.glow || o.name === 'vetro') return;
         const m = o.material as any;
-        // ciglia e sopracciglia: peli più sottili di un pixel, nelle guide darebbero puntini neri
-        if (m.userData?.mh === 'peli') { o.visible = false; mattes.push(o); return; }
+        // capelli, ciglia e sopracciglia: peli più sottili di un pixel, nelle guide darebbero puntini neri e macchie
+        if (m.userData?.carta) { o.visible = false; mattes.push(o); return; }
         if ((m.transmission > 0 && !m.emissiveMap) || (m.transparent && m.opacity < 0.6)) { o.visible = false; mattes.push(o); }
       });
       restoreMattes = () => { for (const o of mattes) o.visible = true; };
       // colore delle superfici
+      // i capelli entrano solo qui, sfumati sopra la pelle: le ciocche restano nitide e il filtro liscia solo la luce
+      const hairs = new Set(mattes.filter((o: any) => o.material?.userData?.carta));
+      for (const o of hairs) o.visible = true;
       const swapped: [THREE.Mesh, THREE.Material | THREE.Material[]][] = [];
       const basics: THREE.Material[] = [];
       this.scene.traverse((o: any) => {
@@ -2499,6 +2515,11 @@ export class Engine {
         const m = o.material as THREE.MeshStandardMaterial;
         // alphaTest: i buchi delle reti e delle foglie restano buchi anche nella guida del colore
         const b = new THREE.MeshBasicMaterial({ color: m.color ? m.color.clone() : new THREE.Color(1, 1, 1), map: m.map || null, side: m.side, visible: m.visible, alphaTest: m.alphaTest || 0, vertexColors: m.vertexColors });
+        if (hairs.has(o)) {
+          b.color.multiplyScalar(schiarita(b.color)); b.transparent = m.transparent; b.depthWrite = m.depthWrite;
+          b.onBeforeCompile = (sh) => { sh.fragmentShader = sh.fragmentShader.replace('#include <opaque_fragment>', 'gl_FragColor = vec4(diffuseColor.rgb, ' + (m.transparent ? 'diffuseColor.a' : '1.0') + ');'); };
+          b.customProgramCacheKey = () => 'guida' + m.transparent;
+        }
         if (m.emissiveIntensity > 0 && !m.map && (m.color?.r ?? 1) > 0.8) b.color.setRGB(1, 1, 1);
         swapped.push([o, o.material]); basics.push(b);
         o.material = b;
@@ -2506,6 +2527,7 @@ export class Engine {
       this.renderer.setClearColor(new THREE.Color(1, 1, 1), 1);
       this.renderer.setRenderTarget(alb); this.renderer.render(this.scene, this.camera);
       for (const [o, m] of swapped) o.material = m;
+      for (const o of hairs) o.visible = false;
       basics.forEach((b) => b.dispose());
       // sorgenti visibili che il path tracing non vede direttamente (lampadine, teli di diffusione illuminati)
       const emit = mk();
@@ -2527,6 +2549,24 @@ export class Engine {
       this.renderer.setRenderTarget(emit); this.renderer.render(this.scene, this.camera);
       for (const [o, m, v] of swapped2) { o.material = m; o.visible = v; }
       emitMats.forEach((b) => b.dispose());
+      // quanto ogni pixel è coperto da capelli e peli (sfumato), con davanti e dietro giusti
+      const cov = mk();
+      const veli: THREE.Material[] = [];
+      const swapped3: [THREE.Mesh, THREE.Material | THREE.Material[], boolean][] = [];
+      const coverMat = (map: THREE.Texture | null) => {
+        const b = new THREE.MeshBasicMaterial({ map, transparent: true, depthWrite: false, side: THREE.DoubleSide });
+        b.onBeforeCompile = (sh) => { sh.fragmentShader = sh.fragmentShader.replace('#include <opaque_fragment>', 'gl_FragColor = vec4(vec3(1.0), diffuseColor.a);'); };
+        veli.push(b); return b;
+      };
+      const solid = new THREE.MeshBasicMaterial({ color: 0x000000, side: THREE.DoubleSide }); veli.push(solid);
+      this.scene.traverse((o: any) => {
+        if (!o.isMesh || Array.isArray(o.material)) return;
+        swapped3.push([o, o.material, o.visible]);
+        if (hairs.has(o)) { o.visible = !o.userData.velo; o.material = coverMat(o.material.map); } else o.material = solid;
+      });
+      this.renderer.setRenderTarget(cov); this.renderer.render(this.scene, this.camera);
+      for (const [o, m, v] of swapped3) { o.material = m; o.visible = v; }
+      veli.forEach((b) => b.dispose());
       // normali e distanze
       const nm = new THREE.MeshNormalMaterial({ side: THREE.DoubleSide });
       this.scene.overrideMaterial = nm;
@@ -2539,8 +2579,8 @@ export class Engine {
       restoreMattes();
       this.scene.overrideMaterial = prevOv; this.scene.background = prevBg; this.scene.environment = prevEnv;
       this.renderer.setClearColor(prevClear, prevAlpha);
-      const out = denoise(this.renderer, tgt.texture, alb.texture, nrm.texture, dist.texture, W, H, emit.texture, this.pt.samples);
-      alb.dispose(); nrm.dispose(); dist.dispose(); emit.dispose();
+      const out = denoise(this.renderer, tgt.texture, alb.texture, nrm.texture, dist.texture, W, H, emit.texture, cov.texture, this.pt.samples);
+      cov.dispose(); alb.dispose(); nrm.dispose(); dist.dispose(); emit.dispose();
       this.tmpRT = out;
       return out.texture;
     } catch (e) {
