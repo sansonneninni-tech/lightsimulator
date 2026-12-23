@@ -66,7 +66,7 @@ export function loadFigure(model: string): Promise<Template | null> {
   if (!loading.has(model)) {
     const [figure, skin, look] = JSON.parse(model);
     const mh = !!look.mh;
-    loading.set(model, (mh ? buildMetaHuman(look) : buildHuman(look, figure, skin))
+    loading.set(model, (mh ? buildMetaHuman(look, figure, skin) : buildHuman(look, figure, skin))
       .then((g) => { const t = prepare(g, mh ? MH_MAP : HUMAN_MAP); templates.set(model, t); return t; })
       .catch((e) => { console.warn('figura non caricata', e); templates.set(model, null); return null; }));
   }

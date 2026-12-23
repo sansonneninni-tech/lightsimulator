@@ -25,6 +25,7 @@ export interface Look {
   hat: string;
   expr: string;
   skinLight: number; // -1..1, ritocco della carnagione
+  beard?: number;    // barba, 0..1 (solo uomo)
   mh?: string;       // personaggio realistico MetaHuman (vuoto = personaggio MakeHuman personalizzabile)
 }
 

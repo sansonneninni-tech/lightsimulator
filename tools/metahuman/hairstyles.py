@@ -1,0 +1,116 @@
+# capelli a ciocche: ogni acconciatura è una ricetta (lunghezza, direzione, onda, raccolto). Le radici stanno
+# sul cuoio capelluto, le ciocche seguono la testa e cadono senza entrare in viso, collo e vestiti.
+# uso: python3 hairstyles.py <base ada|bo> <prefisso forma> <uomo|donna> <stile...>
+import numpy as np,sys,json
+from scipy.spatial import cKDTree
+W='/tmp/work/'; base,w,sex=sys.argv[1:4]
+STY=dict(
+ lunghi=dict(n=15000,len=.42,part=.012),
+ mossi=dict(n=14000,len=.36,part=-.02,wave=.98,freq=.40,vol=1.5),
+ ricci=dict(n=13000,len=.26,part=.0,wave=1.5,freq=1.25,vol=2.2,clump=.12),
+ caschetto=dict(n=14000,len=.225,part=.018,turn=.5),
+ frangia=dict(n=15000,len=.26,part=.0,fringe=.066),
+ coda=dict(n=14000,len=.46,tie=(0,.018,-.112)),
+ chignon=dict(n=13000,len=.20,tie=(0,.02,-.105),bun=.036),
+ medi=dict(n=14000,len=.16,part=.02,back=.6,vol=1.1),
+ corti=dict(n=13000,len=.055,short=1,back=-.25,side=.5,vol=1.),
+ ciuffo=dict(n=13000,len=.085,short=1,back=.9,side=.35,vol=1.5,fade=.35),
+ indietro=dict(n=13000,len=.12,back=1.6,part=None,vol=.8,fade=.6),
+ cortissimi=dict(n=17000,len=.016,short=1,back=-.4,side=.2,vol=.6,stand=.5),
+ afro=dict(n=15000,len=.055,short=1,stand=1.2,wave=2.6,freq=1.9,vol=3,clump=.0),
+)
+P=(np.fromfile(W+f'{base}-0-pos.bin',np.float32)+np.fromfile(w+'-0-d.bin',np.float32)).reshape(-1,3).astype(float); I=np.fromfile(W+f'{base}-0-idx.bin',np.uint32).reshape(-1,3)
+_,wid=np.unique(np.round(P,6),axis=0,return_inverse=True); wid=wid.ravel(); nn=np.zeros((wid.max()+1,3)); fn=np.cross(P[I[:,1]]-P[I[:,0]],P[I[:,2]]-P[I[:,0]])
+for k in range(3): np.add.at(nn,wid[I[:,k]],fn)
+nn/=np.maximum(np.linalg.norm(nn,axis=1,keepdims=True),1e-12); nn=nn[wid]
+J=json.load(open(W+base+'-meta.json'))['J']; up=P[P[:,1]>J['FACIAL_L_EyelidUpperA'][1]+.03]; eye=J['FACIAL_L_EyelidUpperA'][1]+(np.fromfile(w+'-3-d.bin',np.float32).reshape(-1,3)[:,1].mean()); top=P[:,1].max(); K=(top-eye)/.113
+cz=(up[:,2].max()+up[:,2].min())/2; hr=(up[:,2].max()-up[:,2].min())/2; hx=np.abs(up[:,0]).max()
+def hairline(P,men=sex=='uomo'):
+  f=np.clip((P[:,2]-cz)/hr,-1,1); v=[-.055,-.045,-.012,-.004,.028,.056,.064,.066]
+  if men: v=[-.060,-.050,-.014,-.006,.030,.064,.070,.067]
+  l=eye+K*np.interp(f,[-1,-.45,-.12,.12,.38,.62,.85,1],v)-K*.012*np.clip((np.abs(P[:,0])-.05)/.02,0,1)*(f>.3)
+  # leggera irregolarità: una linea perfetta sembra una parrucca
+  return l+K*(.0022*np.sin(P[:,0]*410)+.0016*np.sin(P[:,0]*930+1.3))
+CP=np.fromfile(w+'-cp.bin',np.float32).reshape(-1,3).astype(float); CN=np.fromfile(w+'-cn.bin',np.float32).reshape(-1,3).astype(float)
+PA,NA=np.r_[P,CP],np.r_[nn,CN]; tree=cKDTree(PA)
+unit=lambda v:v/np.maximum(np.linalg.norm(v,axis=-1,keepdims=True),1e-9)
+def grow(name,o):
+  rng=np.random.default_rng(7); N=o['n']; h=P[:,1]-hairline(P); near=np.abs(P[:,0])<hx+.004
+  # le radici si diradano nei 7 mm dell'attaccatura
+  ok=(h>-.003*K)&near&(P[:,2]>cz-hr*1.3); t=I[ok[I].all(1)]; ar=np.linalg.norm(np.cross(P[t[:,1]]-P[t[:,0]],P[t[:,2]]-P[t[:,0]]),axis=1); t=t[rng.choice(len(t),int(N*1.35),p=ar/ar.sum())]
+  a=rng.random((len(t),2)); a[a.sum(1)>1]=1-a[a.sum(1)>1]; b=np.c_[1-a.sum(1),a]; X=(P[t]*b[...,None]).sum(1); n=unit((nn[t]*b[...,None]).sum(1))
+  hh=(X[:,1]-hairline(X))/K; keep=rng.random(len(X))<np.clip((hh+.003)/.009,.0,1)**.8; X,n,hh=X[keep][:N],n[keep][:N],hh[keep][:N]; N=len(X); edge=np.clip(hh/.012,0,1)
+  part=o.get('part',.0); side=np.where(X[:,0]>(part or 0)+rng.normal(size=N)*.0012,1.,-1.); ST=o.get('st',10 if o.get('short') else 22); L=o['len']*(.55+.45*edge)*rng.uniform(.84,1.04,N)
+  if 'fade' in o: L*=1-o['fade']*np.clip((eye+.065*K-X[:,1])/(.07*K),0,1)
+  front=np.clip((X[:,2]-cz)/hr,-1,1)
+  if o.get('fringe'): fr=(front>.45)&(np.abs(X[:,0])<.058); L[fr]=o['fringe']*rng.uniform(.93,1.03,fr.sum())
+  else: fr=np.zeros(N,bool)
+  step=(L/ST)[:,None]; nc=max(200,N//34); cl=cKDTree(X[:nc]).query(X)[1]; ph=rng.random(nc)*6.283; vol=((rng.random(N)**1.1*.015+.002)*o.get('vol',1)*(.25+.75*edge))[:,None]
+  if o.get('short'): comb=np.c_[np.clip(X[:,0]/.05,-1,1)*o.get('side',.3),np.full(N,-.25),-o.get('back',0)*np.ones(N)]
+  elif 'tie' in o: comb=None
+  else: comb=np.c_[side*(1.0 if part is not None else .0),np.full(N,-.15),-.35-.5*np.clip(front,0,1)-o.get('back',0)]
+  if comb is not None: comb[fr]=[0,-.3,1.2]; comb=unit(comb)
+  tie=None
+  if 'tie' in o: tie=np.array([o['tie'][0],eye+o['tie'][1]*K,min(up[:,2].min()-.012,cz+o['tie'][2]*1.0)])
+  d=unit(n*(.55 if not o.get('stand') else 1.2)+(comb if comb is not None else unit(tie-X))*.8); cur=X.copy(); Q=[X-n*.001]; done=np.zeros(N,bool); tb=np.zeros(N); wv,fq=o.get('wave',.0),o.get('freq',.62); G=np.array([0,-1.,0]); vol0=vol
+  for s in range(ST):
+    u=s/ST; low=np.clip((eye+.05*K-cur[:,1])/.07,0,1)[:,None]
+    if tie is not None:
+      to=tie-cur; dt=np.linalg.norm(to,axis=1); hit=(dt<.017)&~done; done|=hit; tb+=done
+      dirt=unit(to); fall=np.c_[np.sin(ph[cl])*.13,-np.ones(N),-.55*np.exp(-tb*.35)+.10*np.cos(ph[cl])]
+      if o.get('bun'):
+        r=cur-(tie+[0,0,-.022]); e1=unit(np.cross(np.c_[np.sin(ph[cl]),np.cos(ph[cl]),np.zeros(N)],r)); fall=e1-unit(r)*np.clip((np.linalg.norm(r,axis=1)-o['bun']*rng.uniform(.75,1,N))/.01,-1,1)[:,None]
+      want=np.where(done[:,None],unit(fall),dirt)
+    else:
+      want=comb*(1-low)+G*(.35+1.5*low)*(0.25 if o.get('short') else 1)+np.c_[-side*.22*np.clip((eye-.09-cur[:,1])/.05,0,1)*(1+3*o.get('turn',0)*np.clip(u*2-1,0,1)),np.zeros(N),np.zeros(N)]
+      if o.get('stand'): want=want*.35+n*o['stand']
+      want[fr]=[0,-1,.05] if u>.28 else [0,.1,1.]
+    d=d*.62+want*.38
+    amp=.075+wv*.42*np.clip(u*2.2,0,1)
+    d+=np.c_[np.sin(ph[cl]+s*fq*(1+wv)),np.zeros(N),np.cos(ph[cl]*1.7+s*fq*(1+wv)*.95)]*(amp*np.clip(u*2,.0 if not o.get('short') else .4,1) if np.ndim(amp)==0 else amp)
+    if wv>1: d+=np.c_[np.zeros(N),np.cos(ph[cl]*2.3+s*fq*2.1),np.zeros(N)]*wv*.25
+    dist,j=tree.query(cur); m=NA[j]; hgt=((cur-PA[j])*m).sum(1,keepdims=True); on=np.clip((cur[:,1:2]-(eye-.035))/.05,0,1)
+    if o.get('stand'): on=on*.0
+    if tie is not None: on=on*(~done)[:,None]
+    if o.get('short'): on=on*.8
+    vv=vol if not o.get('short') else vol*(.3+1.1*u)
+    dn=(d*m).sum(1,keepdims=True); d=d-m*dn*on*(1. if s>1 else .3)-m*np.clip(hgt-vv-.004,0,.03)*14*on
+    d=unit(d); cur=cur+d*step
+    cur+=(cur[cl]-cur)*o.get('clump',.055)*np.clip(u*2.2,0,1)
+    for _ in range(2):
+      dist,j=tree.query(cur); m=NA[j]; hgt=((cur-PA[j])*m).sum(1,keepdims=True); body=np.clip((eye-.15-cur[:,1])/.03,0,1)[:,None]
+      need=(np.minimum(vv,.006*(1-.6*u)) if tie is not None else vv)+(.0015 if o.get('short') else .004)*min(1,.3+u*3)+body*.004; cur=cur+m*np.maximum(need-hgt,0)*(dist[:,None]<.05)
+      f=(cur[:,2]>.035)&(np.abs(cur[:,0])<.066)&(cur[:,1]<eye+.03)&(cur[:,1]>eye-.13)&~fr&(X[:,1]<9) if not o.get('short') else np.zeros(N,bool); cur[f,0]+=(side*.066-cur[:,0])[f]*.6
+    Q.append(cur.copy())
+  Q=np.stack(Q,1); M=ST+1
+  if wv<1:
+    for _ in range(2): Q[:,1:-1]=.5*Q[:,1:-1]+.25*(Q[:,:-2]+Q[:,2:])
+  T=unit(np.gradient(Q,axis=1)); _,j=tree.query(Q.reshape(-1,3)); O=NA[j].reshape(Q.shape)
+  if tie is not None: ax=Q-np.array([tie[0],0,tie[2]-.012]); ax[...,1]=0; k=np.clip((np.linalg.norm(X-tie,axis=1)[:,None]*0+np.linspace(0,1,M)[None]-.45)*4,0,1)[...,None]; O=unit(O*(1-k)+unit(ax)*k)
+  for _ in range(3): O[:,1:-1]=(O[:,:-2]+O[:,1:-1]+O[:,2:])/3
+  O=O+rng.normal(size=(N,1,3))*.35; S=unit(np.cross(T,O)); O=np.cross(S,T)
+  wd=o.get('w',.00105 if not o.get('short') else .00062)*rng.uniform(.7,1.3,(N,1,1))*(.45+.55*edge)[:,None,None]*np.interp(np.arange(M)/ST,[0,.08,.7,1],[.5,1,1,.12])[None,:,None]
+  c=rng.uniform(.8,1.3,N)*rng.uniform(.85,1.15,nc)[cl]; save(name,Q,O,c,wd[:,min(3,M-1),0]); 
+  V=np.stack([Q-S*wd,Q+S*wd],2).reshape(-1,3); NO=unit(np.stack([O-S*.55,O+S*.55],2)).reshape(-1,3); b0=((np.arange(N)[:,None]*M+np.arange(ST)[None])*2).ravel(); F=np.stack([b0,b0+1,b0+2,b0+1,b0+3,b0+2],1).reshape(-1)
+  C=np.repeat((c[:,None]*np.interp(np.arange(M)/ST,[0,.15,1],[.65,1,1.25])[None]).reshape(-1),2); C=np.clip(np.stack([C,C**1.04,C**1.1],1),0,1.4)/1.4
+  p=f'{W}out/{sex}-{name}'; V.astype(np.float32).tofile(p+'-v.bin'); NO.astype(np.float32).tofile(p+'-n.bin'); C.astype(np.float32).tofile(p+'-c.bin'); F.astype(np.uint32).tofile(p+'-f.bin'); print(name,N,M,'' if tie is None else done.mean())
+def save(name,Q,O,c,wd):
+  # solo la linea di ogni ciocca: il nastro lo costruisce l'app. Ordine mescolato: la versione leggera prende le prime
+  import gzip
+  N,M=Q.shape[:2]; o=np.random.default_rng(1).permutation(N); Q,O,c,wd=Q[o],O[o],c[o],wd[o]; lo,hi=Q.reshape(-1,3).min(0),Q.reshape(-1,3).max(0)
+  q=np.round((Q-lo)/(hi-lo)*16383).astype(np.int32); dq=np.concatenate([q[:,:1],np.diff(q,axis=1)],1).astype('<i2'); on=np.round(O*127).astype(np.int8)
+  H=json.dumps(dict(n=N,m=M,lo=lo.tolist(),hi=hi.tolist())).encode(); H+=b' '*((-len(H)-4)%4)
+  raw=np.uint32(len(H)).tobytes()+H+np.transpose(dq,(1,2,0)).tobytes()+np.transpose(on,(1,2,0)).tobytes()+np.clip(c*150,0,255).astype(np.uint8).tobytes()+np.clip(wd*1e5,1,255).astype(np.uint8).tobytes()
+  open(f'{W}out/{sex}-{name}.ciocche','wb').write(gzip.compress(raw,9))
+def lashes():
+  rng=np.random.default_rng(5); LA=(np.fromfile(W+f'{base}-6-pos.bin',np.float32)+np.fromfile(w+'-6-d.bin',np.float32)).reshape(-1,3).astype(float); dl,_=cKDTree(P).query(LA); R=LA[dl<.0009]; QQ=[];OO=[]; st=7
+  for sg in (1,-1):
+    E=R[np.sign(R[:,0])==sg]; cx_=(E[:,0].min()+E[:,0].max())/2; hw=np.ptp(E[:,0])/2; my=np.median(E[:,1])
+    for up,n_ in ((1,150 if sex=='donna' else 115),(-1,60)):
+      B=E[(E[:,1]-my)*up>.0004]; X=B[rng.integers(0,len(B),n_)]+rng.normal(size=(n_,3))*np.array([.0005,.0001,.0002]); lat=(X[:,0]-cx_)/hw; d=unit(np.c_[lat*.6,np.full(n_,-.10 if up>0 else -.42),np.ones(n_)]+rng.normal(size=(n_,3))*.07); ln=((.0098 if sex=='donna' else .0072) if up>0 else .0042)*(1-.35*np.abs(lat-.3*sg))*rng.uniform(.72,1.08,n_); c=X.copy(); q=[c.copy()]
+      for s in range(st): d=unit(d+[0,(.30 if up>0 else .02),-.03]); c=c+d*ln[:,None]/st; q.append(c.copy())
+      QQ.append(np.stack(q,1)); OO.append(np.tile(unit(np.array([0,.75*up,.65])),(n_,st+1,1)))
+  Q=np.concatenate(QQ); O=np.concatenate(OO); save('ciglia',Q,O,np.full(len(Q),.15),np.full(len(Q),.00011)); print('ciglia',len(Q))
+if __name__=='__main__':
+  lashes()
+  for s in (sys.argv[4:] or STY): grow(s,STY[s])

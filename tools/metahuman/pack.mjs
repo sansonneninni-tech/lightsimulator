@@ -86,7 +86,7 @@ for (const mat of root.listMaterials()) {
 
 await doc.transform(
   // le pelli (skin) restano: prune le toglierebbe insieme alle ossa
-  prune({ propertyTypes: [PropertyType.ACCESSOR, PropertyType.MATERIAL, PropertyType.TEXTURE, PropertyType.MESH] }), dedup(),
+  prune({ keepAttributes: true, propertyTypes: [PropertyType.ACCESSOR, PropertyType.MATERIAL, PropertyType.TEXTURE, PropertyType.MESH] }), dedup(),
   textureCompress({ encoder: sharp, targetFormat: 'webp', resize: [MAX, MAX], quality: 88 }),
   quantize({ quantizePosition: 14, quantizeNormal: 10, quantizeTexcoord: 12, quantizeWeight: 8 }),
   meshopt({ encoder: MeshoptEncoder, level: 'medium' }),
