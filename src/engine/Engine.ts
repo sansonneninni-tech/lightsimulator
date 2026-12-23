@@ -18,6 +18,7 @@ import { FurnitureState, buildFurniture, furnitureReady, onFurnitureLoaded, furn
 import { denoise } from './denoise';
 import { Rigs, METAL as RIG_METAL } from './rigs';
 import { loadFigure, poseFigure, figureModel } from './figure';
+import { MH_MAP } from './metahuman';
 import { SKIN_MARK } from './human';
 import { buildOutdoor, OutdoorBuild, groundHeight, terrainHeight, CITY } from './outdoor';
 
@@ -1898,6 +1899,14 @@ export class Engine {
     const j = (o.obj.userData.joints as any)[joint] as THREE.Object3D;
     o.obj.updateMatrixWorld(true);
     return j.getWorldPosition(new THREE.Vector3());
+  }
+
+  /** come jointWorld, ma sul corpo che si vede: i pallini stanno sui gomiti veri della figura */
+  boneWorld(personId: string, joint: string) {
+    const o = this.people.get(personId), b = (o?.obj.userData.figure as THREE.Object3D | undefined)?.getObjectByName(MH_MAP[joint]);
+    if (!o || !b) return this.jointWorld(personId, joint);
+    o.obj.updateMatrixWorld(true);
+    return b.getWorldPosition(new THREE.Vector3());
   }
 
   // ---------------- esposimetro ----------------

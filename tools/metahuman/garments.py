@@ -138,6 +138,12 @@ def write(name,sex,g,P,extra={}):
   pad=lambda b:b+b'\0'*((-len(b))%4); di=np.diff(I.ravel(),prepend=0).astype('<i4')
   raw=np.uint32(len(H)).tobytes()+H+pad(np.round((P-lo)/(hi-lo)*65535).astype('<u2').T.tobytes())+pad(np.round((g['U']-ul)/(uh-ul)*65535).astype('<u2').T.tobytes())+di.tobytes()+pad(np.round(N*127).astype(np.int8).T.tobytes())+pad(J.T.tobytes())+pad(w.astype(np.uint8).T.tobytes())
   z=gzip.compress(raw+g.get('mask',b''),9); open(OUT+f'{sex}-{name}.capo','wb').write(z); return len(z)
+def reweight(g1,P,wd,g,BP):
+  # la stoffa si muove con la pelle che copre: manica e busto prendono gli stessi pesi e non si staccano alle spalle
+  nj=len(g['names']); D=np.zeros((len(BP),nj)); np.add.at(D,(np.arange(len(BP))[:,None],g['J']),g['W']); sd=np.sign(BP[:,0]); n=wd.max()+1; X=np.zeros((n,3)); X[wd]=P
+  d,j=cKDTree(BP).query(X,k=8); w=1/(d+.004)**2; w/=w.sum(1,keepdims=True); Q=(D[j]*w[...,None]).sum(1); M,dg=adj(wd[g1['I']],n)
+  for _ in range(6): Q=.5*Q+.5*(M@Q)/dg
+  Q=Q[wd]; J=np.argsort(-Q,1)[:,:4]; W_=np.take_along_axis(Q,J,1); W_=np.where(W_<.01,0,W_); return {**g1,'names':g['names'],'J':J,'W':W_/W_.sum(1,keepdims=True)}
 def cover(P,I,wid,BP,BN,reach=1e9,rad=.034):
   # quali punti del corpo spariscono sotto il capo: la stoffa deve stare sopra e continuare tutt'intorno
   a,b,c=P[I[:,0]],P[I[:,1]],P[I[:,2]]; S=np.concatenate([P,(a+b+c)/3,(a+b)/2,(b+c)/2,(a+c)/2]); T=cKDTree(S); d,j=T.query(BP,k=12,distance_upper_bound=.12); ok=np.isfinite(d); j=np.where(ok,j,0); v=S[j]-BP[:,None]; h=(v*BN[:,None]).sum(2); lat=np.linalg.norm(v-h[...,None]*BN[:,None],axis=2); m=(ok&(h>-.012)&(h<reach)&(lat<.016+.25*np.abs(h))).any(1)
@@ -269,6 +275,6 @@ if __name__=='__main__':
       if n in('giacca','felpa'):  # manica e busto chiusi: sotto non resta pelle nemmeno all'ascella
         fo=np.maximum(loc(b,'fore_l',BP)[0]*(BP[:,0]>.2),loc(b,'fore_r',BP)[0]*(BP[:,0]<-.2)); m[:len(BP)]|=(BP[:,1]>P[:,1].min()+.06)&(BP[:,1]<jp(b,'neck_01')[1]-.06)&(fo<.7)&(g['S'][:,[SEG.index('hand_l'),SEG.index('hand_r')]].sum(1)<.1)
       if 'gonna' in n: hem=P[:,1].min(); arm=np.r_[g['S'][:,[SEG.index(q+x) for q in('arm','fore','hand') for x in('_l','_r')]].sum(1),np.zeros(len(FB))]; m|=(AP[:,1]>hem+.13)&(AP[:,1]<P[:,1].max()-.02)&(arm<.3)
-      vm=np.zeros(len(VP),bool); vm[vl]=cover(P,g1['I'],wd,VP[vl],VN[vl],.02,.03)&(VP[vl][:,1]<jp(b,'neck_01')[1]+.01); g1={**g1,'mask':np.packbits(m[:len(BP)],bitorder='little').tobytes()+np.packbits(m[len(BP):],bitorder='little').tobytes()+np.packbits(vm,bitorder='little').tobytes()}; z.append((n,write(n,sex,g1,P))); prev[sex][n]=(P,g1['I'])
+      g1=reweight(g1,P,wd,g,BP) if n not in('cappello','scarponi','stringate','ballerine','gonna','minigonna','gonna-lunga') else g1; vm=np.zeros(len(VP),bool); vm[vl]=cover(P,g1['I'],wd,VP[vl],VN[vl],.02,.03)&(VP[vl][:,1]<jp(b,'neck_01')[1]+.01); g1={**g1,'mask':np.packbits(m[:len(BP)],bitorder='little').tobytes()+np.packbits(m[len(BP):],bitorder='little').tobytes()+np.packbits(vm,bitorder='little').tobytes()}; z.append((n,write(n,sex,g1,P))); prev[sex][n]=(P,g1['I'])
     print(sex,z)
   import pickle; pickle.dump(prev,open(W+'capi.pkl','wb'))

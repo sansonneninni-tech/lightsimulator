@@ -6,7 +6,7 @@ import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { defaultLook, Look } from './human';
 import { buildMetaHuman, getQuality, MH_MAP } from './metahuman';
 
-type Template = { scene: THREE.Object3D; hipsH: number; rest: Map<string, THREE.Quaternion>; map: Record<string, string> };
+type Template = { scene: THREE.Object3D; hipsH: number; rest: Map<string, THREE.Quaternion>; bones: Map<string, THREE.Quaternion>; map: Record<string, string> };
 const templates = new Map<string, Template | null>();
 const loading = new Map<string, Promise<Template | null>>();
 const noRay = () => {};
@@ -20,6 +20,20 @@ function rotateWorld(b: THREE.Object3D, q: THREE.Quaternion) {
   q2.premultiply(q);
   b.quaternion.copy(q1.invert().multiply(q2));
   b.updateMatrixWorld(true);
+}
+
+// ossa senza un giunto proprio: si dividono la piega, così schiena e collo si curvano invece di spezzarsi
+// e la clavicola sale quando si alza il braccio
+const FLEX = ['spine_01', 'spine_02', 'spine_03', 'spine_05', 'neck_01', 'neck_02', 'clavicle_l', 'clavicle_r'];
+const CURVE: Record<string, [string, string, number]> = { spine_01: ['hips', 'spine', 0.4], spine_02: ['hips', 'spine', 0.72], spine_03: ['spine', 'chest', 0.35], neck_01: ['chest', 'neck', 0.55], neck_02: ['neck', 'head', 0.35] };
+const DOWN = new THREE.Vector3(0, -1, 0), OZ = new THREE.Vector3(0, 0, 1), OY = new THREE.Vector3(0, 1, 0);
+function between(name: string, joints: Record<string, THREE.Group>, out: THREE.Quaternion) {
+  const c = CURVE[name];
+  if (c) { joints[c[0]].getWorldQuaternion(out); return out.slerp(joints[c[1]].getWorldQuaternion(new THREE.Quaternion()), c[2]); }
+  const s = name.slice(-1), x = s === 'l' ? 1 : -1, d = DOWN.clone().applyQuaternion(joints['shoulder_' + s].quaternion);
+  const up = THREE.MathUtils.smoothstep(THREE.MathUtils.radToDeg(d.angleTo(DOWN)), 50, 165) * 30, fw = THREE.MathUtils.clamp(d.z, -0.6, 1) * 9;
+  joints.chest.getWorldQuaternion(out);
+  return out.multiply(new THREE.Quaternion().setFromAxisAngle(OZ, THREE.MathUtils.degToRad(up * x))).multiply(new THREE.Quaternion().setFromAxisAngle(OY, THREE.MathUtils.degToRad(-fw * x)));
 }
 
 function prepare(scene: THREE.Object3D, map: Record<string, string>): Template {
@@ -46,6 +60,8 @@ function prepare(scene: THREE.Object3D, map: Record<string, string>): Template {
   scene.updateMatrixWorld(true);
   const rest = new Map<string, THREE.Quaternion>();
   for (const j in map) rest.set(j, by(j).getWorldQuaternion(new THREE.Quaternion()));
+  const bones = new Map<string, THREE.Quaternion>();
+  for (const n of FLEX) { const b = scene.getObjectByName(n); if (b) bones.set(n, b.getWorldQuaternion(new THREE.Quaternion())); }
   const hipsH = by('hips').getWorldPosition(new THREE.Vector3()).y;
   scene.traverse((o: any) => {
     if (o.isMesh) {
@@ -54,7 +70,7 @@ function prepare(scene: THREE.Object3D, map: Record<string, string>): Template {
       o.raycast = noRay;
     }
   });
-  return { scene, hipsH, rest, map };
+  return { scene, hipsH, rest, bones, map };
 }
 
 export const prepareHuman = (g: THREE.Object3D, _mh = true) => prepare(g, MH_MAP);
@@ -106,8 +122,12 @@ export function poseFigure(root: THREE.Group, p: P & { height: number; pose?: st
   for (const j in template.map) byBone.set(template.map[j], j);
   for (const name of order) {
     const b = fig.getObjectByName(name)!;
-    const j = byBone.get(name);
-    if (j) {
+    const j = byBone.get(name), fx = (CURVE[name] || name.startsWith('clavicle')) && template.bones.get(name);
+    if (fx) {
+      between(name, joints, wq).multiply(fx);
+      b.parent!.getWorldQuaternion(q1);
+      b.quaternion.copy(q1.invert().multiply(wq));
+    } else if (j) {
       joints[j].getWorldQuaternion(wq);
       wq.multiply(template.rest.get(j)!);
       b.parent!.getWorldQuaternion(q1);
