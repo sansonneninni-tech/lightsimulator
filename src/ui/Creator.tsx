@@ -82,9 +82,10 @@ export default function Creator() {
   const [tab, setTab] = useState<(typeof TABS)[number]>('Corpo');
   const [busy, setBusy] = useState(true);
   const [frame, setFrame] = useState<'tutto' | 'volto'>('tutto');
+  const [headAt, setHeadAt] = useState(0); // altezza degli occhi: il volto resta al centro per ogni statura
   const [quality, setQ] = useState<Quality>(getQuality());
   const host = useRef<HTMLDivElement>(null);
-  const three = useRef<{ r: THREE.WebGLRenderer; scene: THREE.Scene; cam: THREE.PerspectiveCamera; fig: THREE.Object3D | null; yaw: number; dirty: boolean; target: THREE.Vector3; dist: number; stop: boolean } | null>(null);
+  const three = useRef<{ r: THREE.WebGLRenderer; scene: THREE.Scene; cam: THREE.PerspectiveCamera; fig: THREE.Object3D | null; yaw: number; dirty: boolean; target: THREE.Vector3; dist: number; stop: boolean; eyes: number } | null>(null);
   const set = (p: Partial<Look>) => setLook((l) => ({ ...l, ...p }));
   const setS = (k: string, v: number) => setLook((l) => ({ ...l, s: { ...l.s, [k]: Math.abs(v) < 0.03 ? 0 : v } }));
 
@@ -107,7 +108,7 @@ export default function Creator() {
     const floor = new THREE.Mesh(new THREE.CircleGeometry(1.2, 48), new THREE.MeshStandardMaterial({ color: '#1c1c1f', roughness: 0.9 }));
     floor.rotation.x = -Math.PI / 2; scene.add(floor);
     const cam = new THREE.PerspectiveCamera(30, 1, 0.05, 50);
-    const st = { r, scene, cam, fig: null as THREE.Object3D | null, yaw: 0.35, dirty: true, target: new THREE.Vector3(0, 0.95, 0), dist: 4.2, stop: false };
+    const st = { r, scene, cam, fig: null as THREE.Object3D | null, yaw: 0.35, dirty: true, target: new THREE.Vector3(0, 0.95, 0), dist: 4.2, stop: false, eyes: 0 };
     three.current = st;
     const resize = () => { const w = host.current!.clientWidth, h = host.current!.clientHeight; r.setSize(w, h, false); r.domElement.style.width = w + 'px'; r.domElement.style.height = h + 'px'; cam.aspect = w / h; cam.updateProjectionMatrix(); st.dirty = true; };
     const ro = new ResizeObserver(resize); ro.observe(host.current); resize();
@@ -139,9 +140,9 @@ export default function Creator() {
     const s = height / 1.75;
     // telefono: la scena è bassa e in alto ci sono i comandi, quindi la figura si allontana e scende un poco
     const low = st.r.domElement.clientHeight < 460 ? 1 : 0;
-    if (frame === 'volto') { st.target.set(0, (1.6 + 0.03 * low) * s, 0); st.dist = 1.15 * (1 + 0.2 * low); } else { st.target.set(0, (0.92 + 0.12 * low) * s, 0); st.dist = 4.6 * s * (1 + 0.25 * low); }
+    if (frame === 'volto') { st.target.set(0, st.eyes ? st.eyes + 0.02 * low : 1.6 * s, 0); st.dist = 1.15 * (1 + 0.2 * low); } else { st.target.set(0, (0.92 + 0.12 * low) * s, 0); st.dist = 4.6 * s * (1 + 0.25 * low); }
     st.dirty = true;
-  }, [frame, height, id]);
+  }, [frame, height, id, headAt]);
 
   // ricostruzione del personaggio a ogni modifica (raggruppata mentre si trascina un cursore)
   const key = useMemo(() => JSON.stringify([fig, skin, look, quality]), [fig, skin, look, quality]);
@@ -159,7 +160,8 @@ export default function Creator() {
         const s = (0.95 * height / 1.75) / tpl.hipsH;
         g.scale.setScalar(s);
         if (st.fig) { st.scene.remove(st.fig); st.fig.traverse((o: any) => { if (o.isMesh) o.geometry.dispose(); }); }
-        st.fig = g; st.scene.add(g); st.dirty = true;
+        st.fig = g; st.scene.add(g); g.updateMatrixWorld(true); st.dirty = true;
+        st.eyes = g.getObjectByName('head')!.getWorldPosition(new THREE.Vector3()).y + 0.05; setHeadAt(+st.eyes.toFixed(2));
       } finally { if (alive) setBusy(false); }
     }, 90);
     return () => { alive = false; clearTimeout(t); };

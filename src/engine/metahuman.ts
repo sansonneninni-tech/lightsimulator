@@ -321,7 +321,7 @@ function faceWeights(look: Look, fig: Fig) {
   for (const k in s) w[k] = (w[k] || 0) + s[k];
   const [af, as, eu] = look.race;
   w.africa = af; w.asia = as - eu * (fig === 'donna' ? 0.45 : 0.1);
-  w.eta = look.age * 1.1 - 0.05;
+  w.eta = fig === 'uomo' ? look.age * 1.3 - 0.3 : look.age * 1.1 - 0.05;
   if (fig === 'uomo') w.piega = Math.max(0, 1 - look.age * 2.2);
   const p = (look.weight - 0.5) * 2;
   w.guanceTesta = (w.guanceTesta || 0) + p * 1.1; w.guance = (w.guance || 0) + p * 0.9;
@@ -591,7 +591,7 @@ export async function buildMetaHuman(look: Look, fig: Fig = 'donna', skin = 'chi
     group.add(mesh); mesh.updateMatrixWorld(true); head.attach(mesh);
   };
   const hm = (c: string, mh: string) => { const m = new THREE.MeshStandardMaterial({ color: c, vertexColors: true, roughness: 0.42, metalness: 0, side: THREE.DoubleSide }); m.userData.mh = mh; return m; };
-  if (hair) add(hair, 'capelli', hm(hairHex, 'capelli'), light ? 0.34 : 1, light ? 1.9 : 1);
+  if (hair) add(hair, 'capelli', hm(hairHex, 'capelli'), light ? 0.34 : 1, light ? 2 : 1.2);
   add(lash, 'ciglia', hm('#1a1210', 'peli'), fig === 'donna' ? 0.75 : 0.6, 0.6);
   group.updateMatrixWorld(true);
   return group;
