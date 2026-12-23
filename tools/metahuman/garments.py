@@ -269,12 +269,15 @@ def finish(n,sex,c,g1,P):
   m=cover(P,g1['I'],wd,AP,AN)
   if n in('pantaloni','pantaloncini','cargo','bermuda','leggings','ciclisti','slip'): m&=np.r_[g['S'][:,[SEG.index(q+x) for q in('arm','fore','hand') for x in('_l','_r')]].sum(1),np.zeros(len(FB))]<.3  # il polso accanto alla coscia non è coperto
   if n in('pantaloni','cargo','bermuda','pantaloncini'): m[:len(BP)]|=(BP[:,1]<P[:,1].max()-.035)&(BP[:,1]>jp(b,'thigh_l')[1]-.06)&(g['S'][:,[SEG.index(q+x) for q in('arm','fore','hand') for x in('_l','_r')]].sum(1)<.3)
+  if n in('pantaloni','cargo'):  # sotto il fondo gamba la caviglia sparisce appena sopra l'orlo
+    AL=np.concatenate([BP,FB]); hy=P[:,1].min()+.008; m|=(AL[:,1]>hy)&(AL[:,1]<jp(b,'calf_l')[1])
+  if n=='sneakers': AL=np.concatenate([BP,FB]); m[:]=False; m[len(BP):]|=(FB[:,1]<FB[:,1].min()+.055)
   if n in('giacca','felpa'):  # manica e busto chiusi: sotto non resta pelle nemmeno all'ascella
     fo=np.maximum(loc(b,'fore_l',BP)[0]*(BP[:,0]>.2),loc(b,'fore_r',BP)[0]*(BP[:,0]<-.2)); m[:len(BP)]|=(BP[:,1]>P[:,1].min()+.06)&(BP[:,1]<jp(b,'neck_01')[1]-.06)&(fo<.7)&(g['S'][:,[SEG.index('hand_l'),SEG.index('hand_r')]].sum(1)<.1)
   if n in('maglietta','camicia','camicia-corta','blazer'):  # sotto maniche e spalle la pelle non deve spuntare quando il braccio si alza
     sh=jp(b,'upperarm_l'); nk=jp(b,'neck_01'); ax=np.abs(BP[:,0]); al=np.maximum(loc(b,'arm_l',BP)[0]*(BP[:,0]>0),loc(b,'arm_r',BP)[0]*(BP[:,0]<0)); fo=np.maximum(loc(b,'fore_l',BP)[0]*(BP[:,0]>.2),loc(b,'fore_r',BP)[0]*(BP[:,0]<-.2)); arm=g['S'][:,[SEG.index(q+x) for q in('arm','fore','hand') for x in('_l','_r')]].sum(1)
     bust=(arm<.5)&(BP[:,1]>P[:,1].min()+.06)&((BP[:,1]<nk[1]-.16)|((ax>sh[0]*.72)&(BP[:,1]<nk[1]+.02))); hand=g['S'][:,[SEG.index('hand_l'),SEG.index('hand_r')]].sum(1)
-    slv=(arm>=.5)&(hand<.1)&((fo<.7) if n in('camicia','blazer') else (al<.64)); m[:len(BP)]|=bust|slv
+    slv=(arm>=.5)&(hand<.1)&((fo<.7) if n in('camicia','blazer') else (al<(.50 if sex=='donna' else .60))); m[:len(BP)]|=bust|slv
   if 'gonna' in n: hem=P[:,1].min(); arm=np.r_[g['S'][:,[SEG.index(q+x) for q in('arm','fore','hand') for x in('_l','_r')]].sum(1),np.zeros(len(FB))]; m|=(AP[:,1]>hem+.13)&(AP[:,1]<P[:,1].max()-.02)&(arm<.3)
   vm=np.zeros(len(VP),bool); vm[vl]=cover(P,g1['I'],wd,VP[vl],VN[vl],.02,.03)&(VP[vl][:,1]<jp(b,'neck_01')[1]+.01); g1={**g1,'mask':np.packbits(m[:len(BP)],bitorder='little').tobytes()+np.packbits(m[len(BP):],bitorder='little').tobytes()+np.packbits(vm,bitorder='little').tobytes()}; return write(n,sex,g1,P)
 if __name__=='__main__':

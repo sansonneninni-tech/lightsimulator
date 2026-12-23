@@ -11,8 +11,8 @@ sex,capo=sys.argv[1:3]; W=Path('/tmp/work/sarto')
 from assets.garment_programs.meta_garment import MetaGarment
 from assets.bodies.body_params import BodyParameters
 CAPI=dict(
- maglietta={'meta.upper':'Shirt','shirt.length':1.35 if sex=='uomo' else 1.72,'shirt.width':1.1 if sex=='uomo' else 1.13,'shirt.flare':1.0 if sex=='uomo' else 1.02,'collar.width':-.2,'collar.fc_depth':.30,'sleeve.sleeveless':False,'sleeve.length':.36,'sleeve.connecting_width':.25,'sleeve.end_width':.85,'sleeve.sleeve_angle':20},
- pantaloni={'meta.bottom':'Pants','meta.wb':'StraightWB','waistband.width':.2,'pants.length':.755,'pants.width':1.0,'pants.flare':float(__import__('os').environ.get('FL','.76')),'pants.rise':.75},
+ maglietta={'meta.upper':'Shirt','shirt.length':1.24 if sex=='uomo' else 1.50,'shirt.width':1.1 if sex=='uomo' else 1.13,'shirt.flare':1.0 if sex=='uomo' else 1.02,'collar.width':-.2,'collar.fc_depth':.20 if sex=='uomo' else .30,'sleeve.sleeveless':False,'sleeve.length':.36 if sex=='uomo' else .32,'sleeve.connecting_width':.25,'sleeve.end_width':.85,'sleeve.sleeve_angle':20},
+ pantaloni={'meta.bottom':'Pants','meta.wb':'StraightWB','waistband.width':.2,'pants.length':.700 if sex=='donna' else .755,'pants.width':1.0,'pants.flare':float(__import__('os').environ.get('FL','.76')),'pants.rise':.75},
 )
 d=yaml.safe_load(open('/tmp/dl/gc/g/assets/design_params/default.yaml'))['design']
 for k,v in CAPI[capo].items():

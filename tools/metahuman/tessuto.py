@@ -28,6 +28,11 @@ def cuoci(sex,capo,nome,st):
     d={}
     for (a,_),k in zip(B.tolist(),map(tuple,q.tolist())): d.setdefault(k,[]).append(nomi[lab[a]])
     finta=np.array([len(v:=d[tuple(k)])>1 and (v[0]==v[1]) or len(v)>1 and any(t in v[0] for t in('torso',)) and v[0].split('_')[-1]==v[1].split('_')[-1] for k in q.tolist()])
+    # la manica vera ha una cucitura sola, sotto il braccio: quella sopra non si disegna
+    X0=r['X0'][r['glob']]; ms=np.char.find(nomi[lab],'sleeve')>=0
+    for sg in(1,-1):
+        k=ms&(X0[:,0]*sg>0)
+        if k.any(): c_=np.polyfit(X0[k,0],X0[k,1],1); m_=X0[B].mean(1); finta|=k[B].all(1)&cuc&(m_[:,1]>np.polyval(c_,m_[:,0]))&np.array([len(set(d[tuple(z)]))>1 and all('sleeve' in t for t in d[tuple(z)]) for z in q.tolist()])
     def linea(m): im=Image.new('1',(R,R)); dr=ImageDraw.Draw(im)
     def dist(sel):
         im=Image.new('L',(R,R)); dr=ImageDraw.Draw(im)
