@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 
 import { buildHuman, defaultLook, HUMAN_MAP, Look } from './human';
+import { buildMetaHuman, getQuality, MH_MAP } from './metahuman';
 
 type Template = { scene: THREE.Object3D; hipsH: number; rest: Map<string, THREE.Quaternion>; map: Record<string, string> };
 const templates = new Map<string, Template | null>();
@@ -54,18 +55,19 @@ function prepare(scene: THREE.Object3D, map: Record<string, string>): Template {
   return { scene, hipsH, rest, map };
 }
 
-export const prepareHuman = (g: THREE.Object3D) => prepare(g, HUMAN_MAP);
+export const prepareHuman = (g: THREE.Object3D, mh = false) => prepare(g, mh ? MH_MAP : HUMAN_MAP);
 
 type P = { figure?: 'uomo' | 'donna'; skin: string; look?: Look };
 const lookOf = (p: P) => ({ ...defaultLook(p.figure || 'uomo', p.skin), ...(p.look || {}) }); // i progetti vecchi possono non avere i campi nuovi
-export const figureModel = (p: P) => JSON.stringify([p.figure || 'uomo', p.skin, lookOf(p)]);
+export const figureModel = (p: P) => { const l = lookOf(p); return JSON.stringify([p.figure || 'uomo', p.skin, l, l.mh ? getQuality() : '']); };
 
 export function loadFigure(model: string): Promise<Template | null> {
   if (templates.has(model)) return Promise.resolve(templates.get(model)!);
   if (!loading.has(model)) {
     const [figure, skin, look] = JSON.parse(model);
-    loading.set(model, buildHuman(look, figure, skin)
-      .then((g) => { const t = prepare(g, HUMAN_MAP); templates.set(model, t); return t; })
+    const mh = !!look.mh;
+    loading.set(model, (mh ? buildMetaHuman(look) : buildHuman(look, figure, skin))
+      .then((g) => { const t = prepare(g, mh ? MH_MAP : HUMAN_MAP); templates.set(model, t); return t; })
       .catch((e) => { console.warn('figura non caricata', e); templates.set(model, null); return null; }));
   }
   return loading.get(model)!;

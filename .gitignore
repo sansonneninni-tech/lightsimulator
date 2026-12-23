@@ -4,3 +4,7 @@ dist
 *.local
 public/models/depth.onnx
 __pycache__/
+public/_mh/
+public/human/mh/ada.glb
+public/human/mh/bo.glb
+public/human/mh/bruce.glb

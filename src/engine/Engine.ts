@@ -2477,6 +2477,8 @@ export class Engine {
       this.scene.traverse((o: any) => {
         if (!o.isMesh || !o.visible || Array.isArray(o.material) || o.userData.bulb || o.userData.glow || o.name === 'vetro') return;
         const m = o.material as any;
+        // ciglia e sopracciglia: peli più sottili di un pixel, nelle guide darebbero puntini neri
+        if (m.userData?.mh === 'peli') { o.visible = false; mattes.push(o); return; }
         if ((m.transmission > 0 && !m.emissiveMap) || (m.transparent && m.opacity < 0.6)) { o.visible = false; mattes.push(o); }
       });
       restoreMattes = () => { for (const o of mattes) o.visible = true; };
@@ -2487,7 +2489,7 @@ export class Engine {
         if (!o.isMesh || Array.isArray(o.material)) return;
         const m = o.material as THREE.MeshStandardMaterial;
         // alphaTest: i buchi delle reti e delle foglie restano buchi anche nella guida del colore
-        const b = new THREE.MeshBasicMaterial({ color: m.color ? m.color.clone() : new THREE.Color(1, 1, 1), map: m.map || null, side: m.side, visible: m.visible, alphaTest: m.alphaTest || 0 });
+        const b = new THREE.MeshBasicMaterial({ color: m.color ? m.color.clone() : new THREE.Color(1, 1, 1), map: m.map || null, side: m.side, visible: m.visible, alphaTest: m.alphaTest || 0, vertexColors: m.vertexColors });
         if (m.emissiveIntensity > 0 && !m.map && (m.color?.r ?? 1) > 0.8) b.color.setRGB(1, 1, 1);
         swapped.push([o, o.material]); basics.push(b);
         o.material = b;

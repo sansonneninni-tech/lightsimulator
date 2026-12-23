@@ -25,6 +25,7 @@ export interface Look {
   hat: string;
   expr: string;
   skinLight: number; // -1..1, ritocco della carnagione
+  mh?: string;       // personaggio realistico MetaHuman (vuoto = personaggio MakeHuman personalizzabile)
 }
 
 export const HAIR_COLORS = [
