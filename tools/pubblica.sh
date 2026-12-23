@@ -4,6 +4,7 @@
 set -e
 W="$1"; ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 [ -d "$W/models" ] && [ -f "$W/index.html" ] || { echo "non è il worktree di gh-pages: $W"; exit 1; }
+rm -rf "$ROOT/dist/_mh"  # materiale di lavoro dei personaggi: non va mai online
 cp -r "$ROOT/dist/." "$W/"
 touch "$W/.nojekyll"
 git -C "$W" add -A .
