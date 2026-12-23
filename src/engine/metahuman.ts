@@ -447,6 +447,13 @@ const WARM = new THREE.Color(0.92, 0.81, 0.74);
 const FLIPPED = /stringate|blazer|cappello/;
 
 const TUCKED = new Map<string, Capo>(); // capi infilati nei pantaloni, per coppia
+// Il bordo di un capo visto di taglio non è il rovescio della stoffa: senza questo, sul lato in ombra
+// i triangoli appena girati prendono la luce e disegnano un filo bianco attorno alla persona.
+const clothEdges = (sh: { fragmentShader: string }) => {
+  sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>', THREE.ShaderChunk.normal_fragment_begin.replace(
+    'gl_FrontFacing ? 1.0 : - 1.0', 'gl_FrontFacing || dot( normalize( vNormal ), normalize( vViewPosition ) ) > - 0.35 ? 1.0 : - 1.0'));
+};
+
 async function dress(look: Look, fig: Fig, tone: string, light: boolean) {
   const o = outfitOf(look, fig), size = light ? 1024 : 2048;
   type Pezzo = { c: Capo; name: string; file: string; idx: Uint32Array; mat: THREE.MeshStandardMaterial };
@@ -471,6 +478,7 @@ async function dress(look: Look, fig: Fig, tone: string, light: boolean) {
   const out: Pezzo[] = [];
   const mats = await Promise.all(want.map(async (w, i) => {
     const c = cc[i], m = new THREE.MeshStandardMaterial({ roughness: w.rough, metalness: 0, side: THREE.DoubleSide });
+    m.onBeforeCompile = clothEdges; m.customProgramCacheKey = () => 'stoffa';
     m.map = await cloth([w.t, w.col, w.color, w.pat, c.metri, size].join(), async () => fabric(w.color, w.pat, c.metri, size, w.t ? await pixels(`capo-${w.t}-c.webp`, size) : null, w.col ? await pixels(`capo-${w.t}-col.webp`, size) : null, w.t === 'blazer'));
     if (w.t && !/blazer|cappello/.test(w.t)) { m.normalMap = await texOf(`capo-${w.t}-n.webp`, false); if (FLIPPED.test(w.t)) m.normalScale.set(1, -1); }
     m.userData.mh = 'abito'; m.name = w.slot;
