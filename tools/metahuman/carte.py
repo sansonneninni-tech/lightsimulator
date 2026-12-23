@@ -26,7 +26,10 @@ def pro(sex,src,maglia,nome,atlante):
 def ciglia(sex,src,atlante):  # ciglia professionali, appoggiate al bordo delle palpebre nuove
     P=rd(f'{src}-6-pos.bin'); U=rd(f'{src}-6-uv.bin',2); I=np.fromfile(f'{W}{src}-6-idx.bin',np.uint32).reshape(-1,3).astype(int); A=rd(f'{src}-0-pos.bin'); d,_=cKDTree(A).query(P); c=isole(I,len(P)); f=campo(src,sex,10,.0012)
     # ogni striscia si sposta rigida, con lo spostamento della sua radice
-    R=P.copy(); n=c.max()+1; far=cKDTree(P[d<.0012]); dd,j=far.query(P); base=P[d<.0012][j]; Q=(P-base)*(1. if sex=='donna' else .55)+f(base); T,TN=testa(sex); salva(sex,'ciglia',Q,np.tile([0,.6,.8],(len(P),1)),U,I,np.full(len(P),.8),atlante)
+    R=P.copy(); n=c.max()+1; far=cKDTree(P[d<.0012]); dd,j=far.query(P); base=P[d<.0012][j]; Q=(P-base)*(1. if sex=='donna' else .55)+f(base); T,TN=testa(sex)
+    if sex=='uomo':  # nell'uomo le ciglia di sotto quasi non si vedono
+        lat=(P[:,0]>0).astype(int); my=np.array([P[lat==k][:,1].mean() for k in(0,1)]); ry=np.zeros(n); np.add.at(ry,c,base[:,1]-my[lat]); q=ry[c][I[:,0]]>0; I=I[q]
+    salva(sex,'ciglia',Q,np.tile([0,.6,.8],(len(P),1)),U,I,np.full(len(P),.8),atlante)
 def sopracciglia(sex,src,maglia,nome,atlante):
     r=lambda e,k,t=np.float32:np.fromfile(f'{W}carte/{src}-{maglia}.{e}',t).reshape(-1,k); P=r('p',3).astype(float); U=r('u',2).astype(float); I=r('i',3,np.uint32).astype(int); P=campo(src,sex,24,.003)(P); T,TN=testa(sex); d,j=cKDTree(T).query(P,k=4); w=1/(d+.001)**2; w/=w.sum(1,keepdims=True); m=unit((TN[j]*w[...,None]).sum(1)); q=(T[j]*w[...,None]).sum(1); h=((P-q)*m).sum(1); P[:,1]+=.0035*(src!='ada')*(sex=='donna'); P+=m*(np.clip(h,.0003,.0022)-h)[:,None]
     c=isole(I,len(P)); s=np.random.default_rng(2).uniform(.75,1.2,c.max()+1)[c]; salva(sex,nome,P,m,U,I,s,atlante)
