@@ -36,7 +36,7 @@ for k,v in S.items():
   Image.fromarray(v.astype(np.uint8)).save(OUT+f'{sex}-viso-{k}.webp',quality=90)
   nk=np.median(v[930:1005,300:720].reshape(-1,3),0); b=body+1; bm=np.median(b[(b.sum(2)>90)].reshape(-1,3),0) if sex=='donna' else np.median(b.reshape(-1,3),0); Image.fromarray(np.clip(nk*(b/bm)**np.array([.5,.55,.6]),0,255).astype(np.uint8)).resize((1024,1024)).save(OUT+f'{sex}-corpo-{k}.webp',quality=88); print(k,nk.round())
 # --- maschere a 2048
-S2=2048; hl=h.hairline(P); scalp=np.clip((P[:,1]-hl)/(.012*h.K)+.1,0,1)*(np.abs(P[:,0])<h.hx+.004); R=bl(np.asarray(Image.fromarray(paint(scalp)).resize((S2,S2))),9)
+S2=2048; hl=h.hairline(P); scalp=np.clip((P[:,1]-hl)/(.012*h.K)+.1,0,1)*(np.abs(P[:,0])<h.hx+.004); cov=bl(np.asarray(Image.fromarray(paint(np.ones(len(P)))).resize((S2,S2))),9); R=bl(np.asarray(Image.fromarray(paint(scalp)).resize((S2,S2))),9)/np.maximum(cov,.12)  # diviso per la copertura: niente riga chiara sulla cucitura dietro la testa
 rng=np.random.default_rng(3); G=Image.new('L',(S2*2,S2*2//4)); y0=int(S2*2*.26); dr=ImageDraw.Draw(G)
 # arco delle sopracciglia nello spazio UV: dal punto vicino al naso alla coda
 J=h.J; near=cKDTree(P)

@@ -179,16 +179,16 @@ const faces = new Map<string, Promise<FaceField>>();
 const loadFace = (f: Fig) => once(faces, f, () => getGz(`${f}.viso`).then((b) => { const x = new FaceField(b); x.coarse = new FaceField(b, 0.012, 5); return x; }));
 
 // ---------------------------------------------------------------- capelli: linee delle ciocche -> nastri
-type Strands = { n: number; m: number; p: Float32Array; o: Int8Array; c: Uint8Array; w: Uint8Array; near?: Int32Array };
+type Strands = { n: number; m: number; p: Float32Array; o: Int8Array; c: Uint8Array; w: Uint8Array; ao?: Uint8Array; near?: Int32Array };
 const strandCache = new Map<string, Promise<Strands>>();
 const loadStrands = (name: string) => once(strandCache, name, async () => {
   const b = await getGz(`${name}.ciocche`), { h, at } = readHead(b), { n, m, lo, hi } = h;
   const q = new Int16Array(b, at, n * m * 3), p = new Float32Array(n * m * 3);
-  for (let c = 0; c < 3; c++) { const acc = new Int32Array(n), k = (hi[c] - lo[c]) / 16383; for (let j = 0; j < m; j++) for (let i = 0; i < n; i++) { acc[i] += q[(j * 3 + c) * n + i]; p[(i * m + j) * 3 + c] = lo[c] + acc[i] * k; } }
+  for (let c = 0; c < 3; c++) { const acc = new Int32Array(n), k = (hi[c] - lo[c]) / (h.q || 16383); for (let j = 0; j < m; j++) for (let i = 0; i < n; i++) { acc[i] += q[(j * 3 + c) * n + i]; p[(i * m + j) * 3 + c] = lo[c] + acc[i] * k; } }
   const oq = new Int8Array(b, at + n * m * 6, n * m * 3), o = new Int8Array(n * m * 3);
   for (let j = 0; j < m; j++) for (let c = 0; c < 3; c++) for (let i = 0; i < n; i++) o[(i * m + j) * 3 + c] = oq[(j * 3 + c) * n + i];
   const e = at + n * m * 9;
-  return { n, m, p, o, c: new Uint8Array(b, e, n), w: new Uint8Array(b, e + n, n) };
+  return { n, m, p, o, c: new Uint8Array(b, e, n), w: new Uint8Array(b, e + n, n), ao: h.ao ? new Uint8Array(b, e + 2 * n, n * m) : undefined };
 });
 const ramp = (t: number, x: number[], y: number[]) => { let i = 1; while (i < x.length - 1 && t > x[i]) i++; const f = Math.min(1, Math.max(0, (t - x[i - 1]) / (x[i] - x[i - 1]))); return y[i - 1] + (y[i] - y[i - 1]) * f; };
 /** nastri sottili lungo le ciocche; keep = quota di ciocche (la versione leggera ne usa meno, più larghe) */
@@ -213,7 +213,7 @@ function ribbons(s: Strands, move: (p: Float32Array, near: Int32Array) => void, 
       let ox = s.o[a] / 127, oy = s.o[a + 1] / 127, oz = s.o[a + 2] / 127;
       let sx = ty * oz - tz * oy, sy = tz * ox - tx * oz, sz = tx * oy - ty * ox; const sl = Math.hypot(sx, sy, sz) || 1; sx /= sl; sy /= sl; sz /= sl;
       ox = sy * tz - sz * ty; oy = sz * tx - sx * tz; oz = sx * ty - sy * tx;
-      const w = w0 * wp[j], c = Math.min(1.4, c0 * cp[j]), q = (i * m + j) * 2;
+      const w = w0 * wp[j], c = Math.min(1.4, c0 * (s.ao ? s.ao[j * s.n + i] / 224 * (0.94 + 0.16 * j / (m - 1)) : cp[j])), q = (i * m + j) * 2;
       for (let e = 0; e < 2; e++) {
         const g = e ? 1 : -1, v = (q + e) * 3, u = (q + e) * 4;
         V[v] = p[a] + sx * w * g; V[v + 1] = p[a + 1] + sy * w * g; V[v + 2] = p[a + 2] + sz * w * g;
@@ -264,6 +264,14 @@ function skinTex(f: Fig, skin: string, hair: string, bald: boolean, beard: numbe
     return asTex(cv, true);
   });
 }
+// sotto i capelli la cute non deve luccicare: la ruvidità sale dove la maschera dice "cuoio capelluto"
+const roughTex = (f: Fig) => keepLast(`ruvido-${f}`, async () => {
+  const im = await loadImg(`${f}-maschera.webp`), [cv, x] = canvas(512); x.drawImage(im, 0, 0, 512, 512);
+  const d = x.getImageData(0, 0, 512, 512), a = d.data;
+  for (let i = 0; i < a.length; i += 4) { a[i + 1] = 127 + a[i] * 0.5; a[i] = a[i + 2] = 0; a[i + 3] = 255; }
+  x.putImageData(d, 0, 0);
+  return asTex(cv, false);
+});
 const normalTex = (f: Fig, age: number) => keepLast(['nor', f, age.toFixed(2)].join(), async () => {
   const [a, b] = await Promise.all([loadImg(`${f}-normali.webp`), loadImg(`${f}-normali-eta.webp`)]);
   const [cv, x] = canvas(1024); x.drawImage(a, 0, 0, 1024, 1024); x.globalAlpha = Math.min(1, age * 0.75); x.drawImage(b, 0, 0, 1024, 1024);
@@ -533,9 +541,9 @@ export async function buildMetaHuman(look: Look, fig: Fig = 'donna', skin = 'chi
   const tone = ['chiara', 'media', 'scura'].includes(skin) ? skin : 'media';
   const age = Math.max(0, look.age), hairHex = look.hairColor || '#3b2a20';
   const beard = fig === 'uomo' ? look.beard || 0 : 0;
-  const [base, face, hair, lash, hairs, wear, tSkin, tNor, tBody, tEye] = await Promise.all([
+  const [base, face, hair, lash, hairs, wear, tSkin, tNor, tBody, tEye, tRough] = await Promise.all([
     loadBase(fig), loadFace(fig), style ? loadStrands(`${fig}-${style}`) : null, loadStrands(`${fig}-ciglia`), beard ? loadStrands('uomo-barba') : null, dress(look, fig, tone, light),
-    skinTex(fig, tone, hairHex, !style, beard * 0.5, (BROW[look.brows] ?? 1) * (fig === 'donna' ? 0.72 : 0.85), age, size), normalTex(fig, age), texOf(`${fig}-corpo-${tone}.webp`), texOf(`occhi-${look.eyes || 'brown'}.webp`),
+    skinTex(fig, tone, hairHex, !style, beard * 0.5, (BROW[look.brows] ?? 1) * (fig === 'donna' ? 0.72 : 0.85), age, size), normalTex(fig, age), texOf(`${fig}-corpo-${tone}.webp`), texOf(`occhi-${look.eyes || 'brown'}.webp`), style ? roughTex(fig) : null,
   ]);
   if (!tEye.userData.ok) { tEye.repeat.set(1.28, 1.28); tEye.offset.set(-0.14, -0.14); tEye.userData.ok = true; }
   const group = new THREE.Group();
@@ -583,6 +591,7 @@ export async function buildMetaHuman(look: Look, fig: Fig = 'donna', skin = 'chi
       m.map = k === 'viso' ? tSkin : tBody;
       if (k === 'viso') { m.normalMap = tNor; m.normalScale.set(0.9, 0.9); }
       m.roughness = 0.5; m.metalness = 0; m.color.set('#ffffff'); if (tone === 'chiara') m.color.copy(WARM);
+      if (k === 'viso' && tRough) { m.roughnessMap = tRough; m.roughness = 1; }
       // pelle: il path tracer la riconosce e ammorbidisce il passaggio luce/ombra (vedi Engine.initPT)
       (m as any).attenuationDistance = SKIN_MARK;
       if (look.skinLight) m.color.multiplyScalar(look.skinLight >= 0 ? 1 + look.skinLight * 0.35 : 1 + look.skinLight * 0.45);
@@ -629,7 +638,7 @@ export async function buildMetaHuman(look: Look, fig: Fig = 'donna', skin = 'chi
     mesh.name = name; mesh.castShadow = mesh.receiveShadow = true; mesh.frustumCulled = false;
     group.add(mesh); mesh.updateMatrixWorld(true); head.attach(mesh);
   };
-  const hm = (c: string, mh: string) => { const m = new THREE.MeshStandardMaterial({ color: c, vertexColors: true, roughness: 0.42, metalness: 0, side: THREE.DoubleSide }); m.userData.mh = mh; return m; };
+  const hm = (c: string, mh: string) => { const m = new THREE.MeshStandardMaterial({ color: c, vertexColors: true, roughness: 0.5, metalness: 0, side: THREE.DoubleSide }); m.userData.mh = mh; return m; };
   if (hair) add(hair, 'capelli', hm(hairHex, 'capelli'), light ? 0.34 : 1, light ? 2 : 1.2);
   // la barba cresce con il cursore: prima ombra e punte corte, poi peli lunghi e fitti
   if (hairs) add(hairs, 'barba', hm(hairHex, 'peli'), (light ? 0.4 : 1) * Math.min(1, 0.35 + beard * 0.9), light ? 1.7 : 1, 0.1 + 0.9 * beard ** 1.4);
