@@ -275,7 +275,11 @@ def finish(n,sex,c,g1,P):
   if n in('felpa','giacca'): m[:len(BP)]&=~(BP[:,1]<P[:,1].min()+.08)|(g['S'][:,[SEG.index(q+x) for q in('arm','fore','hand') for x in('_l','_r')]].sum(1)>.3)
   if n in('jeans','pantaloni','cargo'):  # sotto il fondo gamba la caviglia sparisce appena sopra l'orlo
     AL=np.concatenate([BP,FB]); hy=P[:,1].min()+.045; m|=(AL[:,1]>hy)&(AL[:,1]<jp(b,'calf_l')[1])
-  if n=='sneakers': AL=np.concatenate([BP,FB]); m[:]=False; m[len(BP):]|=(FB[:,1]<FB[:,1].min()+.055)
+  if n=='sneakers':  # la pelle si ferma appena sotto il bordo della scarpa, punto per punto
+    from scipy.spatial import cKDTree as KD
+    AL=np.concatenate([BP,FB]); m[:]=False; m[len(BP):]|=FB[:,1]<FB[:,1].min()+.055; q=np.where(AL[:,1]<FB[:,1].min()+.13)[0]
+    for i_,v in zip(q,KD(P[:,[0,2]]).query_ball_point(AL[q][:,[0,2]],.014)):
+      if len(v)>4: y_=np.sort(P[v,1]); m[i_]|=AL[i_,1]<np.percentile(y_,85)-.005
   if n in('giacca','felpa'):  # manica e busto chiusi: sotto non resta pelle nemmeno all'ascella
     fo=np.maximum(loc(b,'fore_l',BP)[0]*(BP[:,0]>.2),loc(b,'fore_r',BP)[0]*(BP[:,0]<-.2)); m[:len(BP)]|=(BP[:,1]>P[:,1].min()+.10)&(BP[:,1]<jp(b,'neck_01')[1]-.06)&(fo<.7)&(g['S'][:,[SEG.index('hand_l'),SEG.index('hand_r')]].sum(1)<.1)
   if n in('maglietta','camicia','camicia-corta','blazer'):  # sotto maniche e spalle la pelle non deve spuntare quando il braccio si alza

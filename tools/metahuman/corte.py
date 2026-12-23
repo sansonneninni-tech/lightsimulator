@@ -86,7 +86,9 @@ def riccioli(t,f,rng,n,L,amp,passo,M,spinta,giu,w,br,strip,alza,viso=0):  # moll
     for s in range(1,M):
         d=unit(d+np.array([0,-giu,0]))
         if viso: q=np.clip((cur[:,2]-t.cz+.01)/.03,0,1)*np.clip((.078-np.abs(cur[:,0]))/.03,0,1); d=unit(d+np.c_[lato*.9*q,np.zeros(n),-.55*q]*viso)
-        cur=cur+d*ds; h,m=t.su(cur,True); cur+=m*np.clip(alza*min(1,s/4)-h,0,.012)[:,None]; Q.append(cur.copy())
+        cur=cur+d*ds; h,m=t.su(cur,True); cur+=m*np.clip(alza*min(1,s/4)-h,0,.012)[:,None]; 
+        if viso==1: tet=.024+rng.uniform(0,.008,n)*(s==1) if s==1 else tet; cur-=m*(np.clip(h-tet,0,.03)*.8*np.clip((cur[:,1]-e-.02)/.03,0,1))[:,None]  # in cima i ricci ricadono, non restano ritti
+        Q.append(cur.copy())
     Q=np.stack(Q,1); Tn=unit(np.gradient(Q,axis=1)); a=unit(np.cross(Tn,[.3,.2,1.])); b=np.cross(Tn,a); u=np.linspace(0,1,M)[None]*L[:,None]; ph=rng.uniform(0,6.28,n)[:,None]; vv=rng.choice([-1,1],n)[:,None]; q=ph+vv*2*np.pi*u/(passo*rng.uniform(.8,1.25,n)[:,None]); r=amp*rng.uniform(.7,1.3,n)[:,None]*np.clip(u/.012,0,1); H=np.cos(q)[...,None]*a+np.sin(q)[...,None]*b; Q=Q+H*r[...,None]
     fc=((np.abs(Q[...,0])<(.060 if viso else .052))&(Q[...,2]>t.cz+(.02 if viso else .035))&(Q[...,1]<e+(.055 if viso else .045))&(Q[...,1]>e-.14)).any(1); k=~fc; r_=np.linalg.norm(Q-t.cen,axis=2); prof=np.interp(np.linspace(0,1,M),[0,.25,1],[.35,.65,1.12]); 
     f.add(Q[k],w,br*rng.uniform(.7,1.15,k.sum()),strip,.008,.346,rng,t.cen,nor=unit(unit(Q[k]-t.cen)*.8+H[k]*.5),tilt=.5,prof=(np.linspace(0,1,M),prof),larg=((0,.1,.8,1),(.6,1,1,.6)))
